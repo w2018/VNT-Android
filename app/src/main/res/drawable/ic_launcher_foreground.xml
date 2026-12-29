@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用图标前景：字母 N（粗圆头几何折线 + 柔和投影），居中于自适应安全区 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 柔和投影 -->
+    <path
+        android:pathData="M40.3,76.6 L40.3,36.6 L71.3,76.6 L71.3,36.6"
+        android:strokeColor="#331E1B4B"
+        android:strokeWidth="10.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- N 主体 -->
+    <path
+        android:pathData="M38.5,74 L38.5,34 L69.5,74 L69.5,34"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="10.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

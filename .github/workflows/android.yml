@@ -1,0 +1,80 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/vnt-release.jks"
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$RUNNER_TEMP/vnt-release.jks" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
+          fi
+
+      - name: Build debug and release (R8)
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug assembleRelease
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: vnt-apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
+          test -n "$apk"
+          if [[ "$apk" == *unsigned* ]]; then
+            echo "::error::Release APK is unsigned"
+            exit 1
+          fi
+          asset="app-release_${GITHUB_REF_NAME}.apk"
+          cp "$apk" "$asset"
+          notes=$(mktemp)
+          awk -v tag="$GITHUB_REF_NAME" '
+            $0 ~ "^## " tag "[[:space:]]*$" { on=1; next }
+            /^## / { if (on) exit }
+            on { print }
+          ' doc/版本变更记录.md > "$notes" || true
+          if [ ! -s "$notes" ]; then
+            gh release create "$GITHUB_REF_NAME" "$asset" --title "VNT ${GITHUB_REF_NAME}" --generate-notes
+          else
+            gh release create "$GITHUB_REF_NAME" "$asset" --title "VNT ${GITHUB_REF_NAME}" --notes-file "$notes"
+          fi

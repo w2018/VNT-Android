@@ -1,0 +1,45 @@
+# Gradle / IDE
+.gradle/
+.kotlin/
+.idea/
+build/
+app/build/
+*.iml
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 本地签名与密钥（禁止提交）
+/keystore
+/keystore/
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+
+# 临时产物与快捷方式
+tmp/
+*.lnk
+
+# Rust 源码与构建产物（仅本地，不入库）
+rust/
+
+# 原生库仅保留 arm64-v8a
+app/src/main/jniLibs/x86_64/
+
+# 本地崩溃/重放日志
+hs_err_pid*.log
+replay_pid*.log
+
+# 上游参考源码（仅本地对照）
+vnt_v2.0.13/
+
+# 设计目录仅保留应用图标源文件
+design/*
+!design/app-icon.svg
+
+# 文档仅保留版本变更记录
+doc/*
+!doc/版本变更记录.md

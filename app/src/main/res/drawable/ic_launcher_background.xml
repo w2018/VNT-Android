@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用图标背景：极光蓝紫渐变 + 左上柔光 + 右下暗角（自适应图标 108dp 画布） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="108"
+                android:endY="108">
+                <item android:offset="0" android:color="#FF4F8DFF" />
+                <item android:offset="0.5" android:color="#FF5352ED" />
+                <item android:offset="1" android:color="#FF8B5CF6" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 左上柔光 -->
+    <path android:pathData="M26,20m-62,0a62,62 0,1 1,124 0a62,62 0,1 1,-124 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="26"
+                android:centerY="20"
+                android:gradientRadius="62">
+                <item android:offset="0" android:color="#40FFFFFF" />
+                <item android:offset="1" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 右下暗角 -->
+    <path android:pathData="M94,96m-60,0a60,60 0,1 1,120 0a60,60 0,1 1,-120 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="94"
+                android:centerY="96"
+                android:gradientRadius="60">
+                <item android:offset="0" android:color="#4D1E1B4B" />
+                <item android:offset="1" android:color="#001E1B4B" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

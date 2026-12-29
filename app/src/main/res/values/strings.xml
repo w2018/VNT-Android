@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VNT</string>
+    <string name="default_public_server">tcp://vnt2.rustvnt.com:29872</string>
+</resources>
