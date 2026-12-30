@@ -486,7 +486,6 @@ class UpdateManager private constructor(context: Context) {
         const val VNT_REPO = "https://github.com/vnt-dev/vnt"
         const val VNT_CORE_VERSION = "2.0.13"
         private val PROXY_PREFIXES = listOf(
-            "https://gh-proxy.org/",
             "https://v4.gh-proxy.org/"
         )
         private const val PROXY_TIMEOUT_MS = 30_000L
