@@ -10,8 +10,10 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.w2018.vnt.android.ConfigEditorActivity
 import com.w2018.vnt.android.R
 import com.w2018.vnt.android.core.Ui
+import com.w2018.vnt.android.core.VntController
 import com.w2018.vnt.android.data.ProfileStore
 import com.w2018.vnt.android.databinding.FragmentConfigsBinding
+import com.w2018.vnt.android.model.VntSnapshot
 
 /** 配置列表页（Tab 3）：多配置 + 当前配置 + 订阅徽标 */
 class ConfigsFragment : Fragment() {
@@ -20,6 +22,7 @@ class ConfigsFragment : Fragment() {
     private val binding get() = _binding!!
 
     private lateinit var profiles: ProfileStore
+    private lateinit var controller: VntController
     private lateinit var adapter: ConfigAdapter
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -30,6 +33,7 @@ class ConfigsFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val ctx = requireContext()
         profiles = ProfileStore.get(ctx)
+        controller = VntController.get(ctx)
 
         adapter = ConfigAdapter(
             onClickEdit = { openEditor(it.id) },
@@ -52,9 +56,16 @@ class ConfigsFragment : Fragment() {
                     render()
                 }
             },
-            onClickSetCurrent = {
-                profiles.setCurrent(it.id)
-                Ui.toast(ctx, "已设为当前配置")
+            onClickSetCurrent = { profile ->
+                profiles.setCurrent(profile.id)
+                val st = controller.snapshot.status
+                val active = st == VntSnapshot.STATUS_RUNNING || st == VntSnapshot.STATUS_STARTING
+                if (active) {
+                    controller.restart(profile)
+                    Ui.toast(ctx, "已设为当前配置，正在重启服务")
+                } else {
+                    Ui.toast(ctx, "已设为当前配置")
+                }
                 render()
             }
         )

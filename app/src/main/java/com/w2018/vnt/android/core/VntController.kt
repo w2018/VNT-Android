@@ -70,6 +70,7 @@ class VntController private constructor(context: Context) {
                 svc?.setKeepAlive(SettingsStore.get(appContext).keepAlive)
                 svc?.setPowerSaving(SettingsStore.get(appContext).powerSaving)
                 svc?.snapshot?.let { handleSnapshot(it) }
+                svc?.refreshSnapshot()
             } catch (_: RemoteException) {
             }
             listeners.forEach { it.onConnectionChanged(true) }
@@ -246,13 +247,12 @@ class VntController private constructor(context: Context) {
         }
     }
 
-    /** 主动拉取一次快照（异步） */
+    /** 主动请求服务立即重新采样并推送一次最新快照（异步） */
     fun refresh() {
         io.execute {
             val svc = service ?: return@execute
             try {
-                val json = svc.snapshot
-                if (!json.isNullOrBlank()) main.post { handleSnapshot(json) }
+                svc.refreshSnapshot()
             } catch (_: RemoteException) {
             }
         }

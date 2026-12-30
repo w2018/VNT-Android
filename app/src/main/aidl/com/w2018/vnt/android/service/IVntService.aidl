@@ -16,6 +16,9 @@ interface IVntService {
     /** 获取最近一次状态快照 JSON */
     String getSnapshot();
 
+    /** 请求立即采样并推送一次最新快照（页面切入/手动刷新时调用） */
+    oneway void refreshSnapshot();
+
     /** 设置运行期采样/刷新间隔（省电模式 5000ms，普通 1000ms） */
     void setPollInterval(int intervalMs);
 

@@ -52,12 +52,24 @@ class PeersFragment : Fragment(), VntController.Listener {
     override fun onStart() {
         super.onStart()
         controller.addListener(this)
-        render(controller.snapshot)
+        refreshNow()
     }
 
     override fun onResume() {
         super.onResume()
-        if (_binding != null) render(controller.snapshot)
+        if (_binding != null) refreshNow()
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden) refreshNow()
+    }
+
+    /** 切到该页面 / 回到前台时立即渲染当前快照，并请求服务重新采样推送最新节点数据 */
+    fun refreshNow() {
+        if (_binding == null) return
+        controller.refresh()
+        render(controller.snapshot)
     }
 
     override fun onStop() {

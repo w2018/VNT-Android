@@ -236,72 +236,72 @@ class ConfigEditorActivity : AppCompatActivity() {
     // ==================== 分组内容 ====================
 
     private fun buildBase(body: LinearLayout) {
-        addTextField(body, "配置名称", draft.name, "例如：办公室组网", required = false) { draft.name = it }
-        addTextField(body, "网络编号", draft.networkCode, "互通节点必须一致", required = true) { draft.networkCode = it }
+        addTextField(body, "配置名称", draft.name, "例如：办公室组网", "仅本地", required = false) { draft.name = it }
+        addTextField(body, "网络编号", draft.networkCode, "互通节点必须一致", "-n/--network-code", required = true) { draft.networkCode = it }
         addListField(
-            body, "服务器地址", LIST_SERVERS, "tcp://host:port",
+            body, "服务器地址", "-s/--server", LIST_SERVERS, "tcp://host:port",
             "支持 tcp:// · quic:// · wss:// · dynamic://，可添加多个", required = true
         )
         addPasswordField(body)
-        addTextField(body, "固定虚拟 IP", draft.ip, "留空由服务端分配，如 10.26.0.7/24", required = false) { draft.ip = it }
+        addTextField(body, "固定虚拟 IP", draft.ip, "留空由服务端分配，如 10.26.0.7/24", "--ip", required = false) { draft.ip = it }
         addHistoryBox(body)
     }
 
     private fun buildDevice(body: LinearLayout) {
-        addTextField(body, "设备名称", draft.deviceName, "其他节点看到的名字", required = false) { draft.deviceName = it }
-        addTextField(body, "设备 ID", draft.deviceId, "留空自动生成", required = false) { draft.deviceId = it }
+        addTextField(body, "设备名称", draft.deviceName, "其他节点看到的名字", "--device-name / --name", required = false) { draft.deviceName = it }
+        addTextField(body, "设备 ID", draft.deviceId, "留空自动生成", "--device-id / --id", required = false) { draft.deviceId = it }
         addTextField(
-            body, "MTU", draft.mtu?.toString() ?: "", "默认 1380", required = false,
+            body, "MTU", draft.mtu?.toString() ?: "", "默认 1380", "--mtu", required = false,
             inputType = InputType.TYPE_CLASS_NUMBER
         ) { s ->
             val t = s.trim()
             draft.mtu = if (t.isEmpty()) null else t.toIntOrNull()
         }
         addSegRow(
-            body, "设备模式", "tun 创建虚拟网卡；no 不创建网卡，仅使用端口映射等能力",
+            body, "设备模式", "tun 创建虚拟网卡；no 不创建网卡，仅使用端口映射等能力", "--device-mode",
             listOf("tun" to "tun 虚拟网卡", "no" to "no 无网卡"),
             draft.deviceMode.ifBlank { "tun" }
         ) { draft.deviceMode = it; renderEditor() }
     }
 
     private fun buildTrans(body: LinearLayout) {
-        addSwitchRow(body, "压缩（LZ4）", "文本、日志等可压缩流量节省带宽", draft.compress) { draft.compress = it }
-        addSwitchRow(body, "FEC 纠错", "发送额外纠错数据，不等待重传即可恢复部分丢包", draft.fec) { draft.fec = it }
-        addSwitchRow(body, "QUIC 重传", "弱网下通过 QUIC 增强通道重传，降低丢包影响", draft.rtx) { draft.rtx = it }
+        addSwitchRow(body, "压缩（LZ4）", "文本、日志等可压缩流量节省带宽", "-z/--compress", draft.compress) { draft.compress = it }
+        addSwitchRow(body, "FEC 纠错", "发送额外纠错数据，不等待重传即可恢复部分丢包", "--fec", draft.fec) { draft.fec = it }
+        addSwitchRow(body, "QUIC 重传", "弱网下通过 QUIC 增强通道重传，降低丢包影响", "--rtx", draft.rtx) { draft.rtx = it }
     }
 
     private fun buildP2p(body: LinearLayout) {
-        addSwitchRow(body, "禁用打洞", "关闭 NAT 探测与 P2P 打洞，流量主要经服务器中继", draft.noPunch) { draft.noPunch = it }
-        addListField(body, "打洞方式规则", LIST_PUNCH, "10.26.1.0/24,IPv4Tcp,IPv4Udp", "目标 IP/CIDR,IPv4Tcp|IPv4Udp|IPv6Tcp|IPv6Udp", false)
-        addListField(body, "中转规则", LIST_TURN, "10.26.0.0/24,10.26.0.2", "目标 IP/CIDR,中转节点虚拟 IP", false)
-        addListField(body, "UDP STUN", LIST_UDP_STUN, "stun.l.google.com:19302", "留空使用内置 STUN 列表", false)
-        addListField(body, "TCP STUN", LIST_TCP_STUN, "stun.nextcloud.com:443", "留空使用内置 STUN 列表", false)
+        addSwitchRow(body, "禁用打洞", "关闭 NAT 探测与 P2P 打洞，流量主要经服务器中继", "--no-punch", draft.noPunch) { draft.noPunch = it }
+        addListField(body, "打洞方式规则", "--punch-model", LIST_PUNCH, "10.26.1.0/24,IPv4Tcp,IPv4Udp", "目标 IP/CIDR,IPv4Tcp|IPv4Udp|IPv6Tcp|IPv6Udp", false)
+        addListField(body, "中转规则", "--turn", LIST_TURN, "10.26.0.0/24,10.26.0.2", "目标 IP/CIDR,中转节点虚拟 IP", false)
+        addListField(body, "UDP STUN", "--udp-stun", LIST_UDP_STUN, "stun.l.google.com:19302", "留空使用内置 STUN 列表", false)
+        addListField(body, "TCP STUN", "--tcp-stun", LIST_TCP_STUN, "stun.nextcloud.com:443", "留空使用内置 STUN 列表", false)
     }
 
     private fun buildRoute(body: LinearLayout) {
-        addListField(body, "入口路由 input", LIST_INPUT, "192.168.2.0/24,10.26.0.2", "目标 CIDR,出口节点虚拟 IP", false)
-        addListField(body, "出口路由 output", LIST_OUTPUT, "192.168.1.0/24", "允许本机作为出口转发的真实 CIDR", false)
-        addListField(body, "子网映射 subnet_mapping", LIST_SUBNET, "192.168.2.0/24,192.168.1.0/24", "映射 CIDR,真实 CIDR（出口端）", false)
-        addSwitchRow(body, "自动同步子网", "自动获取并路由其他在线节点上报的出口子网", draft.autoSyncSubnet) { draft.autoSyncSubnet = it }
-        addSwitchRow(body, "禁用内置 NAT", "改用系统转发（需系统自行配置 IP 转发）", draft.noNat) { draft.noNat = it }
-        addListField(body, "端口映射", LIST_PORT, "tcp://0.0.0.0:81-10.0.0.2-192.168.1.10:80", "协议://本地监听-出口虚拟 IP-最终目标", false)
-        addSwitchRow(body, "允许作为映射出口", "允许其他虚拟节点把本机用作端口映射出口", draft.allowMapping) { draft.allowMapping = it }
-        addSwitchRow(body, "允许服务端反向代理", "允许接入的 VNT 服务端把 TCP/UDP 流量转发到本机", draft.allowReverseProxy) { draft.allowReverseProxy = it }
+        addListField(body, "入口路由", "-i/--input", LIST_INPUT, "192.168.2.0/24,10.26.0.2", "目标 CIDR,出口节点虚拟 IP", false)
+        addListField(body, "出口路由", "-o/--output", LIST_OUTPUT, "192.168.1.0/24", "允许本机作为出口转发的真实 CIDR", false)
+        addListField(body, "子网映射", "--subnet-mapping", LIST_SUBNET, "192.168.2.0/24,192.168.1.0/24", "映射 CIDR,真实 CIDR（出口端）", false)
+        addSwitchRow(body, "自动同步子网", "自动获取并路由其他在线节点上报的出口子网", "--auto-sync-subnet", draft.autoSyncSubnet) { draft.autoSyncSubnet = it }
+        addSwitchRow(body, "禁用内置 NAT", "改用系统转发（需系统自行配置 IP 转发）", "--no-nat", draft.noNat) { draft.noNat = it }
+        addListField(body, "端口映射", "--port-mapping", LIST_PORT, "tcp://0.0.0.0:81-10.0.0.2-192.168.1.10:80", "协议://本地监听-出口虚拟 IP-最终目标", false)
+        addSwitchRow(body, "允许作为映射出口", "允许其他虚拟节点把本机用作端口映射出口", "--allow-mapping", draft.allowMapping) { draft.allowMapping = it }
+        addSwitchRow(body, "允许服务端反向代理", "允许接入的 VNT 服务端把 TCP/UDP 流量转发到本机", "--allow-reverse-proxy", draft.allowReverseProxy) { draft.allowReverseProxy = it }
     }
 
     private fun buildSec(body: LinearLayout) {
         addSegRow(
-            body, "服务器证书校验", "TLS 连接服务器时的证书验证方式",
+            body, "服务器证书校验", "TLS 连接服务器时的证书验证方式", "--cert-mode",
             listOf("skip" to "跳过", "standard" to "系统证书", "finger" to "证书指纹"),
             certSel
         ) { certSel = it; renderEditor() }
         if (certSel == "finger") {
-            addTextField(body, "证书指纹", fingerprint, "64 位十六进制 SHA-256 指纹", required = false, mono = true) {
+            addTextField(body, "证书指纹", fingerprint, "64 位十六进制 SHA-256 指纹", "--cert-mode finger:<指纹>", required = false, mono = true) {
                 fingerprint = it
             }
         }
-        addSwitchRow(body, "允许 IKEv2 互通", "与同一网络的服务端 IKEv2/IPsec 客户端通信（不经过组网密码加密）", draft.allowIkev2) { draft.allowIkev2 = it }
-        addSwitchRow(body, "允许 WireGuard 互通", "与同一网络的服务端 WireGuard 客户端通信", draft.allowWireguard) { draft.allowWireguard = it }
+        addSwitchRow(body, "允许 IKEv2 互通", "与同一网络的服务端 IKEv2/IPsec 客户端通信（不经过组网密码加密）", "--allow-ikev2", draft.allowIkev2) { draft.allowIkev2 = it }
+        addSwitchRow(body, "允许 WireGuard 互通", "与同一网络的服务端 WireGuard 客户端通信", "--allow-wireguard", draft.allowWireguard) { draft.allowWireguard = it }
     }
 
     private fun buildSub(body: LinearLayout) {
@@ -312,6 +312,7 @@ class ConfigEditorActivity : AppCompatActivity() {
         val cAccentLine = Ui.color(this, R.color.accent_line)
 
         val ab = ItemEditorAreaBinding.inflate(layoutInflater, body, false)
+        ab.tvParam.text = "--sub"
         ab.etArea.hint = "vnt2://join/2/..."
         ab.etArea.setText(draft.subscription)
         ab.etArea.addTextChangedListener(object : TextWatcher {
@@ -410,11 +411,24 @@ class ConfigEditorActivity : AppCompatActivity() {
         container.addView(div, lp)
     }
 
+    private fun makeParamView(text: String, alignEnd: Boolean = true): TextView {
+        val v = TextView(this)
+        v.text = text
+        v.textSize = 10.5f
+        v.setTextColor(Ui.color(this, R.color.text3))
+        v.typeface = Typeface.MONOSPACE
+        v.gravity = if (alignEnd) Gravity.END else Gravity.START
+        v.maxLines = 1
+        v.ellipsize = TextUtils.TruncateAt.END
+        return v
+    }
+
     private fun addTextField(
         container: LinearLayout,
         label: String,
         value: String,
         placeholder: String,
+        param: String,
         required: Boolean,
         mono: Boolean = false,
         inputType: Int = 0,
@@ -423,6 +437,8 @@ class ConfigEditorActivity : AppCompatActivity() {
         val fb = ItemEditorFieldBinding.inflate(layoutInflater, container, false)
         fb.tvLabel.text = label
         fb.tvReq.visibility = if (required) View.VISIBLE else View.GONE
+        fb.tvParam.text = param
+        fb.tvParam.visibility = if (param.isBlank()) View.GONE else View.VISIBLE
         fb.etInput.hint = placeholder
         if (mono) fb.etInput.typeface = Typeface.MONOSPACE
         if (inputType != 0) fb.etInput.inputType = inputType
@@ -443,6 +459,7 @@ class ConfigEditorActivity : AppCompatActivity() {
 
     private fun addPasswordField(container: LinearLayout) {
         val pb = ItemEditorPasswordBinding.inflate(layoutInflater, container, false)
+        pb.tvParam.text = "-p/--password"
         pb.etPass.hint = "留空不启用组网加密"
         pb.etPass.inputType = InputType.TYPE_CLASS_TEXT or if (showPass) {
             InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
@@ -485,6 +502,7 @@ class ConfigEditorActivity : AppCompatActivity() {
     private fun addListField(
         container: LinearLayout,
         label: String,
+        param: String,
         key: String,
         placeholder: String,
         hint: String,
@@ -512,6 +530,12 @@ class ConfigEditorActivity : AppCompatActivity() {
             val rlp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             rlp.marginStart = dp(2)
             labelRow.addView(req, rlp)
+        }
+        if (param.isNotBlank()) {
+            val p = makeParamView(param)
+            val plp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            plp.marginStart = dp(8)
+            labelRow.addView(p, plp)
         }
         val llp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         llp.bottomMargin = dp(6)
@@ -584,6 +608,7 @@ class ConfigEditorActivity : AppCompatActivity() {
         container: LinearLayout,
         title: String,
         desc: String,
+        param: String,
         checked: Boolean,
         onChange: (Boolean) -> Unit
     ) {
@@ -613,6 +638,12 @@ class ConfigEditorActivity : AppCompatActivity() {
             dlp.topMargin = dp(2)
             col.addView(d, dlp)
         }
+        if (param.isNotBlank()) {
+            val p = makeParamView(param, alignEnd = false)
+            val plp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            plp.topMargin = dp(3)
+            col.addView(p, plp)
+        }
         row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         val sw = VntSwitch(this)
@@ -632,6 +663,7 @@ class ConfigEditorActivity : AppCompatActivity() {
         container: LinearLayout,
         title: String,
         desc: String,
+        param: String,
         options: List<Pair<String, String>>,
         selected: String,
         onSelect: (String) -> Unit
@@ -643,12 +675,22 @@ class ConfigEditorActivity : AppCompatActivity() {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
 
+        val titleRow = LinearLayout(this)
+        titleRow.orientation = LinearLayout.HORIZONTAL
+        titleRow.gravity = Gravity.CENTER_VERTICAL
         val t = TextView(this)
         t.text = title
         t.textSize = 13.5f
         t.setTextColor(cText)
         t.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-        col.addView(t)
+        titleRow.addView(t)
+        if (param.isNotBlank()) {
+            val p = makeParamView(param)
+            val plp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            plp.marginStart = dp(8)
+            titleRow.addView(p, plp)
+        }
+        col.addView(titleRow)
         if (desc.isNotBlank()) {
             val d = TextView(this)
             d.text = desc

@@ -74,6 +74,10 @@ class VntVpnService : VpnService() {
     /** 唤醒锁状态锁：与 controlLock 独立，worker 清理路径可自由获取而不会被控制流阻塞 */
     private val wakeLockSync = Any()
 
+    /** 轮询线程唤醒锁：UI 切入页面时可立即打断等待并发布最新快照 */
+    private val pollSync = Object()
+    @Volatile private var snapshotRefreshPending = false
+
     @Volatile private var status: String = VntSnapshot.STATUS_IDLE
     @Volatile private var errorMsg: String? = null
     @Volatile private var profileName: String = ""
@@ -137,6 +141,20 @@ class VntVpnService : VpnService() {
         }
 
         override fun getSnapshot(): String = lastSnapshotJson
+
+        override fun refreshSnapshot() {
+            snapshotRefreshPending = true
+            val t = pollThread
+            if (t != null) {
+                synchronized(pollSync) { pollSync.notifyAll() }
+            } else if (!running) {
+                snapshotRefreshPending = false
+                try {
+                    publish()
+                } catch (_: Exception) {
+                }
+            }
+        }
 
         override fun setPollInterval(intervalMs: Int) {
             pollIntervalMs = intervalMs.toLong().coerceIn(500L, 10_000L)
@@ -729,11 +747,17 @@ class VntVpnService : VpnService() {
         val t = Thread({
             while (running) {
                 try {
-                    if (status == VntSnapshot.STATUS_RUNNING) {
+                    val force = snapshotRefreshPending
+                    snapshotRefreshPending = false
+                    if (status == VntSnapshot.STATUS_RUNNING || force) {
                         publish()
-                        refreshStatusNotification()
+                        if (status == VntSnapshot.STATUS_RUNNING) refreshStatusNotification()
                     }
-                    Thread.sleep(pollIntervalMs)
+                    synchronized(pollSync) {
+                        if (!snapshotRefreshPending && running) {
+                            pollSync.wait(effectivePollIntervalMs())
+                        }
+                    }
                 } catch (_: InterruptedException) {
                     break
                 } catch (_: Exception) {
@@ -743,6 +767,10 @@ class VntVpnService : VpnService() {
         pollThread = t
         t.start()
     }
+
+    /** 省电模式仅在熄屏时降频；亮屏查看页面时仍保持 1s 级刷新 */
+    private fun effectivePollIntervalMs(): Long =
+        if (powerSaving && !interactive) pollIntervalMs.coerceAtLeast(5000L) else minOf(pollIntervalMs, 1000L)
 
     private fun stopPollThread() {
         val t = pollThread

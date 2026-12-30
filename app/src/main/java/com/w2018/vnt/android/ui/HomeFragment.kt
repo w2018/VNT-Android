@@ -3,6 +3,8 @@ package com.w2018.vnt.android.ui
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Typeface
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Bundle
 import android.os.Handler
@@ -27,6 +29,7 @@ import com.w2018.vnt.android.data.ProfileStore
 import com.w2018.vnt.android.data.TrafficStore
 import com.w2018.vnt.android.databinding.FragmentHomeBinding
 import com.w2018.vnt.android.model.VntSnapshot
+import java.net.Inet4Address
 
 /** 组网首页（Tab 1） */
 class HomeFragment : Fragment(), VntController.Listener, UpdateManager.Listener {
@@ -104,16 +107,28 @@ class HomeFragment : Fragment(), VntController.Listener, UpdateManager.Listener 
         lastStatus = controller.snapshot.status
         controller.addListener(this)
         update.addListener(this)
-        render(controller.snapshot)
+        refreshNow()
         renderUpdate()
     }
 
     override fun onResume() {
         super.onResume()
         if (_binding != null) {
-            render(controller.snapshot)
+            refreshNow()
             renderUpdate()
         }
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden) refreshNow()
+    }
+
+    /** 切到该页面 / 回到前台时立即渲染当前快照，并请求服务重新采样推送最新数据 */
+    fun refreshNow() {
+        if (_binding == null) return
+        controller.refresh()
+        render(controller.snapshot)
     }
 
     override fun onStop() {
@@ -219,6 +234,32 @@ class HomeFragment : Fragment(), VntController.Listener, UpdateManager.Listener 
 
     private fun dash(): CharSequence = Ui.sp().add("—", 19f, cText3, true).build()
 
+    /** 当前局域网（Wi-Fi / 以太网）IPv4 地址；组网运行时系统默认网络为 VPN，需从物理网络里取 */
+    private fun lanIp(): String {
+        return try {
+            val cm = requireContext().getSystemService(ConnectivityManager::class.java) ?: return "—"
+            val found = cm.allNetworks.mapNotNull { net ->
+                val caps = cm.getNetworkCapabilities(net) ?: return@mapNotNull null
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
+                val priority = when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 0
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 1
+                    else -> return@mapNotNull null
+                }
+                val lp = cm.getLinkProperties(net) ?: return@mapNotNull null
+                val addr = lp.linkAddresses
+                    .map { it.address }
+                    .filterIsInstance<Inet4Address>()
+                    .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+                    ?: return@mapNotNull null
+                priority to (addr.hostAddress ?: return@mapNotNull null)
+            }
+            found.minByOrNull { it.first }?.second ?: "—"
+        } catch (_: Exception) {
+            "—"
+        }
+    }
+
     private fun render(snap: VntSnapshot) {
         val b = _binding ?: return
         val cfg = profiles.current()
@@ -246,6 +287,7 @@ class HomeFragment : Fragment(), VntController.Listener, UpdateManager.Listener 
 
         // Hero 正文
         b.tvHeroTitle.setTextColor(cText)
+        b.tvHeroLan.visibility = if (running) View.VISIBLE else View.GONE
         when {
             running -> {
                 b.tvHeroIp.visibility = View.VISIBLE
@@ -256,6 +298,7 @@ class HomeFragment : Fragment(), VntController.Listener, UpdateManager.Listener 
                     .build()
                 b.tvHeroSub1.typeface = Typeface.DEFAULT
                 b.tvHeroSub1.text = "网关 ${snap.gateway.ifBlank { "—" }} · MTU ${snap.mtu}"
+                b.tvHeroLan.text = "局域网 IP ${lanIp()}"
                 b.tvHeroSub2.visibility = View.VISIBLE
                 b.tvHeroSub2.text = "IPv6 ${snap.virtualIpv6.ifBlank { "—" }}"
             }

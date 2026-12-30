@@ -135,6 +135,11 @@ class MainActivity : AppCompatActivity(), UpdateManager.Listener {
         tab = t
         updateTopbar()
         updateNavSelection()
+        when (target) {
+            is HomeFragment -> target.refreshNow()
+            is PeersFragment -> target.refreshNow()
+            else -> controller.refresh()
+        }
     }
 
     private fun updateTopbar() {

@@ -35,6 +35,13 @@ class RoutesActivity : AppCompatActivity(), VntController.Listener {
         controller.addListener(this)
         controller.bind()
         render(controller.snapshot)
+        controller.refresh()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        render(controller.snapshot)
+        controller.refresh()
     }
 
     override fun onStop() {
