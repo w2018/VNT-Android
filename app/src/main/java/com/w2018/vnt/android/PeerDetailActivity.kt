@@ -99,16 +99,44 @@ class PeerDetailActivity : AppCompatActivity(), VntController.Listener {
         binding.contentBox.visibility = View.VISIBLE
 
         val online = peer.online
+        val isSelf = peer.isSelf
 
         // 头部
         binding.tvAvatar.text = peer.name.ifBlank { "?" }.substring(0, 1)
         binding.tvName.text = peer.name.ifBlank { "未知设备" }
-        var meta = "$ip · ${peer.clientType.ifBlank { "—" }}"
-        if (peer.version.isNotBlank()) meta += " · v${peer.version}"
+        val meta = if (isSelf) {
+            "$ip · 本机"
+        } else {
+            var m = "$ip · ${peer.clientType.ifBlank { "—" }}"
+            if (peer.version.isNotBlank()) m += " · v${peer.version}"
+            m
+        }
         binding.tvMeta.text = meta
         binding.dotStatus.backgroundTintList = ColorStateList.valueOf(if (online) cGreenDot else cText3)
         binding.tvStatus.text = if (online) "在线" else "离线"
         binding.tvStatus.setTextColor(if (online) cGreen else cText3)
+
+        if (isSelf) {
+            // 本机节点：不展示对端连接指标，NAT 直接取当前快照
+            binding.tvConnMode.text = "本机"
+            binding.tvConnMode.setTextColor(cGreen)
+            binding.tvProtoMetric.text = "—"
+            binding.tvRtt.text = "—"
+            binding.tvDirect.text = "—"
+            binding.tvLossSr.text = "—"
+            binding.tvLossRate.text = "—"
+            binding.tvLossRate.setTextColor(cText)
+            binding.tvTx.text = "—"
+            binding.tvRx.text = "—"
+            binding.tvEnc.text = "—"
+            binding.tvEnc.setTextColor(cText)
+            natRequested = false
+            val localNat = NatInfo(snap.natType ?: "", snap.publicIps, snap.natIpv6)
+            natInfo = localNat
+            fillNat(localNat, true, cText, cText2)
+            fillSubnets(peer, online, cText2)
+            return
+        }
 
         // 连接
         val proto = peer.routeProtocol?.lowercase(Locale.US) ?: ""

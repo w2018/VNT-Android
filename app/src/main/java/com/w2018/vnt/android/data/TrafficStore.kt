@@ -47,7 +47,7 @@ data class LinkStats(
 /**
  * 增量流量统计（UI 进程，单线程访问）：
  * - 增量 = 本次快照中 peer 的累计字节数 − 上次快照值（回落视为重置，直接取当前值）
- * - 分桶：本次会话 / 今日 / 累计 / 近 7 天 / 近 1 小时环形采样（3600×1s，省电模式 5s 采样写 5 个等值点）
+ * - 分桶：本次会话 / 今日 / 累计 / 近 7 天 / 近 1 小时环形采样（3600×1s）
  *   / 按节点 / 按链路（直连·中继、TCP·UDP）
  * - 今日 / 累计 / 近 7 天 / 按节点 / 按链路 持久化到 filesDir/traffic_stats.json（节流写盘）
  */
@@ -102,8 +102,8 @@ class TrafficStore private constructor(context: Context) {
 
     // ==================== 采样入口 ====================
 
-    /** 收到一次状态快照（UI 主线程调用） */
-    fun onSnapshot(snap: VntSnapshot, now: Long, powerSaving: Boolean) {
+    /** 收到一次状态快照（UI 主线程调用），固定按 1s 采样结算，不受省电模式影响 */
+    fun onSnapshot(snap: VntSnapshot, now: Long) {
         if (snap.status == VntSnapshot.STATUS_RUNNING) {
             if (sessionKey != snap.startedAt) beginSession(snap.startedAt)
 
@@ -127,23 +127,27 @@ class TrafficStore private constructor(context: Context) {
             sessionRx += dRx
             sessionTx += dTx
 
-            if (lastSampleAt == 0L) lastSampleAt = now
-            val interval = if (powerSaving) 5000L else 1000L
-            val elapsed = now - lastSampleAt
-            if (elapsed >= interval) {
-                val sec = (elapsed / 1000.0).coerceAtLeast(1.0)
-                val rxRate = (pendingRx / sec).toLong()
-                val txRate = (pendingTx / sec).toLong()
-                rateRx = rxRate
-                rateTx = txRate
-                pushRing(rxRate, txRate, (elapsed / 1000L).toInt().coerceIn(1, 60))
-                pendingRx = 0
-                pendingTx = 0
+            if (lastSampleAt == 0L) {
                 lastSampleAt = now
-                sessionSamples += 1
-                if (rxRate > sessionPeakRx) sessionPeakRx = rxRate
-                if (txRate > sessionPeakTx) sessionPeakTx = txRate
-                maybePersist(now)
+            } else {
+                val elapsed = now - lastSampleAt
+                // 固定 1s 结算；阈值放宽到 500ms，避免 1000ms 轮询与结算边界抖动导致漏采
+                if (elapsed >= SAMPLE_INTERVAL_MS / 2) {
+                    val sec = (elapsed / 1000.0).coerceAtLeast(0.5)
+                    val rxRate = (pendingRx / sec).toLong()
+                    val txRate = (pendingTx / sec).toLong()
+                    rateRx = rxRate
+                    rateTx = txRate
+                    val steps = Math.round(elapsed / 1000.0).toInt().coerceIn(1, 60)
+                    pushRing(rxRate, txRate, steps)
+                    pendingRx = 0
+                    pendingTx = 0
+                    lastSampleAt = now
+                    sessionSamples += 1
+                    if (rxRate > sessionPeakRx) sessionPeakRx = rxRate
+                    if (txRate > sessionPeakTx) sessionPeakTx = txRate
+                    maybePersist(now)
+                }
             }
         } else {
             rateRx = 0
@@ -416,6 +420,7 @@ class TrafficStore private constructor(context: Context) {
 
     companion object {
         const val RING = 3600
+        private const val SAMPLE_INTERVAL_MS = 1000L
         private const val PERSIST_INTERVAL_MS = 30_000L
 
         @Volatile

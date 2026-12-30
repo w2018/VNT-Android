@@ -66,7 +66,6 @@ class VntController private constructor(context: Context) {
             binding = false
             try {
                 svc?.registerCallback(callback)
-                svc?.setPollInterval(SettingsStore.get(appContext).pollIntervalMs().toInt())
                 svc?.setPowerSaving(SettingsStore.get(appContext).powerSaving)
                 svc?.snapshot?.let { handleSnapshot(it) }
                 svc?.refreshSnapshot()
@@ -218,15 +217,7 @@ class VntController private constructor(context: Context) {
         }
     }
 
-    fun setPollInterval(intervalMs: Long) {
-        val svc = service ?: return
-        try {
-            svc.setPollInterval(intervalMs.toInt())
-        } catch (_: RemoteException) {
-        }
-    }
-
-    /** 省电模式开关：仅降低界面/通知刷新频率，不影响后台连接保活 */
+    /** 省电模式开关：关闭时持续持锁；开启时熄屏未充电允许休眠，亮屏/充电/网络恢复后自动重连 */
     fun setPowerSaving(enabled: Boolean) {
         val svc = service ?: return
         try {
@@ -280,7 +271,7 @@ class VntController private constructor(context: Context) {
         val snap = VntSnapshot.fromJson(json)
         snapshot = snap
         val now = System.currentTimeMillis()
-        TrafficStore.get(appContext).onSnapshot(snap, now, SettingsStore.get(appContext).powerSaving)
+        TrafficStore.get(appContext).onSnapshot(snap, now)
         LogStore.get(appContext).onSnapshot(snap.logs)
         listeners.forEach { it.onSnapshot(snap) }
     }

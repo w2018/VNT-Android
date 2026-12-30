@@ -56,6 +56,7 @@ class RoutesActivity : AppCompatActivity(), VntController.Listener {
 
     private fun render(snap: VntSnapshot) {
         val running = snap.status == VntSnapshot.STATUS_RUNNING
+        renderSelf(snap, running)
         if (!running) {
             if (lastSig == "idle") return
             lastSig = "idle"
@@ -85,6 +86,16 @@ class RoutesActivity : AppCompatActivity(), VntController.Listener {
         binding.empty.root.visibility = View.GONE
         binding.boxRoutes.visibility = View.VISIBLE
         buildRoutes(snap)
+    }
+
+    /** 顶部展示本机标识；路由目标与线路数仍只统计远端节点 */
+    private fun renderSelf(snap: VntSnapshot, running: Boolean) {
+        if (running && snap.ip.isNotBlank()) {
+            binding.tvSelf.visibility = View.VISIBLE
+            binding.tvSelf.text = "本机 ${snap.ip}/${snap.prefixLen} · 当前设备\n下方路由目标与线路数只统计其他节点，不含本机"
+        } else {
+            binding.tvSelf.visibility = View.GONE
+        }
     }
 
     private fun buildRoutes(snap: VntSnapshot) {

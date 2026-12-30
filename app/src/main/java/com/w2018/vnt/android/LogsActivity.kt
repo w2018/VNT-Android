@@ -103,7 +103,8 @@ class LogsActivity : AppCompatActivity(), VntController.Listener {
     private fun render(snap: VntSnapshot) {
         val running = snap.status == VntSnapshot.STATUS_RUNNING
         val now = System.currentTimeMillis()
-        val logs = LogStore.get(this).all().map { LogItem(it.level, it.displayTime(now), it.message) }
+        // 最新日志置顶；复制时同样按最新到最旧的顺序输出
+        val logs = LogStore.get(this).all().asReversed().map { LogItem(it.level, it.displayTime(now), it.message) }
         lastLogs = logs
 
         val cAll = logs.size
@@ -153,10 +154,10 @@ class LogsActivity : AppCompatActivity(), VntController.Listener {
         }
         binding.empty.root.visibility = View.GONE
         binding.logsScroll.visibility = View.VISIBLE
-        buildRows(list, scrollToBottom = true)
+        buildRows(list)
     }
 
-    private fun buildRows(list: List<LogItem>, scrollToBottom: Boolean) {
+    private fun buildRows(list: List<LogItem>) {
         val cText = Ui.color(this, R.color.text)
         val cText2 = Ui.color(this, R.color.text2)
         val cText3 = Ui.color(this, R.color.text3)
@@ -232,9 +233,6 @@ class LogsActivity : AppCompatActivity(), VntController.Listener {
                 val dLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
                 binding.logsBox.addView(div, dLp)
             }
-        }
-        if (scrollToBottom) {
-            binding.logsScroll.post { binding.logsScroll.fullScroll(View.FOCUS_DOWN) }
         }
     }
 }

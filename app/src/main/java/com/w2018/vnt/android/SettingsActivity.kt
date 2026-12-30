@@ -58,8 +58,12 @@ class SettingsActivity : AppCompatActivity(), UpdateManager.Listener {
             if (!applyingInit) {
                 settings.powerSaving = on
                 controller.setPowerSaving(on)
-                controller.setPollInterval(settings.pollIntervalMs())
-                Ui.toast(this, if (on) "省电模式已开启：界面/通知刷新降至 5s，不影响后台连接" else "省电模式已关闭：界面刷新恢复 1s，后台连接不变")
+                controller.refresh()
+                Ui.toast(
+                    this,
+                    if (on) "省电模式已开启：熄屏未充电时允许休眠，亮屏/充电/网络恢复后自动重连"
+                    else "省电模式已关闭：运行期间持续持锁，流量与界面仍为 1s 刷新"
+                )
             }
         }
         binding.swAuto.onCheckedChange = { on ->

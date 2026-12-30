@@ -13,10 +13,9 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.VpnService
+import android.os.BatteryManager
 import android.os.Build
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.RemoteCallbackList
@@ -74,9 +73,9 @@ class VntVpnService : VpnService() {
         private const val DEFAULT_MTU = 1380
         private const val TAG = "VntVpnService"
         private const val RUN_STATE_FILE = "vnt_run_state.json"
-        private const val WAKE_LOCK_TIMEOUT_MS = 5 * 60_000L
-        private const val WAKE_LOCK_RENEW_MS = 4 * 60_000L
-        private const val WAKE_LOCK_RENEW_JITTER_MS = 20_000L
+        private const val POLL_INTERVAL_MS = 1000L
+        private const val WAKE_RECONNECT_BASE_MS = 3_000L
+        private const val WAKE_RECONNECT_MAX_MS = 30_000L
         private const val EVENT_DEBOUNCE_MS = 600L
         private const val EVENT_JITTER_MS = 600L
         private const val RESTART_COOLDOWN_MS = 5_000L
@@ -130,7 +129,6 @@ class VntVpnService : VpnService() {
     @Volatile private var network: VntNetwork? = null
     @Volatile private var establishedCidr: String = ""
     @Volatile private var currentMtu: Int = DEFAULT_MTU
-    @Volatile private var pollIntervalMs: Long = 1000L
     @Volatile private var running: Boolean = false
     @Volatile private var worker: Thread? = null
     @Volatile private var pollThread: Thread? = null
@@ -138,6 +136,10 @@ class VntVpnService : VpnService() {
     @Volatile private var pendingStartJson: String? = null
     @Volatile private var powerSaving: Boolean = false
     @Volatile private var currentProfileJson: String? = null
+    @Volatile private var localDeviceName: String = "本机"
+    @Volatile private var screenInteractive: Boolean = true
+    @Volatile private var charging: Boolean = false
+    @Volatile private var waitingForWake: Boolean = false
     @Volatile private var watchdogThread: Thread? = null
     @Volatile private var wdDownSince: Long = 0L
     @Volatile private var wdAttempts: Int = 0
@@ -162,6 +164,9 @@ class VntVpnService : VpnService() {
     private var pendingCheckNetworkChanged = false
     private var pendingCheckReason = ""
     private var pendingCheckEvents = 0
+    private val wakeReconnectLock = Any()
+    private var pendingWakeReconnectFuture: ScheduledFuture<*>? = null
+    private var wakeReconnectAttempts = 0
     @Volatile private var lastRestartAt: Long = 0L
     @Volatile private var lastCheckAt: Long = 0L
 
@@ -173,31 +178,46 @@ class VntVpnService : VpnService() {
     private var networkCallbackInitialized = false
     private var pendingNetworkChange = false
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val wakeLockRenewRunnable = Runnable {
-        if (running || pendingStartJson != null) {
-            applyKeepAliveLock(renew = true)
-        }
-    }
-
     /** 服务自身写入的日志（看门狗事件），与核心实例日志合并后推给日志页 */
     private val serviceLogs = java.util.ArrayDeque<LogItem>()
 
-    /** 连接保活唤醒锁：运行期间持续持有，CPU 不休眠，维持核心 5s 心跳 */
+    /** 连接保活唤醒锁：普通模式运行期间持续持有；省电模式仅在熄屏充电时持有 */
     private val keepAliveLock: PowerManager.WakeLock by lazy {
         (getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vnt:server-keepalive")
             .apply { setReferenceCounted(false) }
     }
 
-    /** 亮屏/解锁/充电事件：只提交连接检查，唤醒锁始终跟随运行状态 */
+    /** 屏幕 / 电源事件：同步更新持锁策略，并在省电待机时触发快速重连 */
     private val systemStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT ->
-                    submitConnectionCheck("亮屏/解锁", networkChanged = false)
-                Intent.ACTION_POWER_CONNECTED, Intent.ACTION_POWER_DISCONNECTED ->
-                    submitConnectionCheck("电源状态变化", networkChanged = false)
+                Intent.ACTION_SCREEN_ON -> {
+                    screenInteractive = true
+                    onWakeOpportunity("亮屏")
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    screenInteractive = true
+                    onWakeOpportunity("解锁")
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    screenInteractive = false
+                    applyKeepAliveLock()
+                    if (waitingForWake) {
+                        if (!powerSaving || charging) tryWakeReconnect("熄屏充电") else cancelScheduledWakeReconnect()
+                    } else if (powerSaving && !charging) {
+                        cancelScheduledWakeReconnect()
+                    }
+                }
+                Intent.ACTION_POWER_CONNECTED -> {
+                    charging = true
+                    onWakeOpportunity("充电连接")
+                }
+                Intent.ACTION_POWER_DISCONNECTED -> {
+                    charging = false
+                    applyKeepAliveLock()
+                    if (powerSaving && !screenInteractive) cancelScheduledWakeReconnect()
+                }
             }
         }
     }
@@ -249,7 +269,7 @@ class VntVpnService : VpnService() {
                 }
             }
             if (submit) {
-                submitConnectionCheck(if (changed) "网络切换" else "网络恢复", changed)
+                handleNetworkReady(if (changed) "网络切换" else "网络恢复", changed)
             }
         }
     }
@@ -297,7 +317,15 @@ class VntVpnService : VpnService() {
             }
         }
         if (submit) {
-            submitConnectionCheck(reason, submitNetworkChanged)
+            handleNetworkReady(reason, submitNetworkChanged)
+        }
+    }
+
+    private fun handleNetworkReady(reason: String, networkChanged: Boolean) {
+        if (waitingForWake) {
+            tryWakeReconnect("$reason（网络恢复）", force = true)
+        } else {
+            submitConnectionCheck(reason, networkChanged)
         }
     }
 
@@ -330,14 +358,32 @@ class VntVpnService : VpnService() {
             }
         }
 
-        override fun setPollInterval(intervalMs: Int) {
-            pollIntervalMs = intervalMs.toLong().coerceIn(1000L, 10_000L)
-            synchronized(pollSync) { pollSync.notifyAll() }
-        }
-
         override fun setPowerSaving(enabled: Boolean) {
+            val changed = powerSaving != enabled
             powerSaving = enabled
-            synchronized(pollSync) { pollSync.notifyAll() }
+            if (changed) {
+                synchronized(wakeReconnectLock) { wakeReconnectAttempts = 0 }
+                applyKeepAliveLock()
+                if (waitingForWake) {
+                    if (!enabled) {
+                        tryWakeReconnect("关闭省电模式", force = true)
+                    } else {
+                        scheduleWakeReconnectIfAllowed()
+                    }
+                }
+            }
+            // 开关切换后立即推送一次最新快照，避免界面停在旧状态 / 流量停更
+            val t = pollThread
+            if (t != null) {
+                snapshotRefreshPending = true
+                synchronized(pollSync) { pollSync.notifyAll() }
+            } else {
+                snapshotRefreshPending = false
+                try {
+                    publish()
+                } catch (_: Exception) {
+                }
+            }
         }
 
         override fun getPeerNatInfo(ip: String?): String {
@@ -373,8 +419,22 @@ class VntVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
+        screenInteractive = try {
+            (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
+        } catch (_: Exception) {
+            true
+        }
+        charging = readChargingState()
         registerSystemStateReceiver()
         registerNetworkCallback()
+    }
+
+    private fun readChargingState(): Boolean {
+        return try {
+            getSystemService(BatteryManager::class.java)?.isCharging == true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -386,6 +446,9 @@ class VntVpnService : VpnService() {
                 val json = intent.getStringExtra(EXTRA_PROFILE)
                 if (json != null) {
                     markShouldRun(this, json)
+                    synchronized(wakeReconnectLock) { wakeReconnectAttempts = 0 }
+                    waitingForWake = false
+                    cancelScheduledWakeReconnect()
                     synchronized(serviceLogs) { serviceLogs.clear() }
                     resetWatchdogState()
                     requestStart(json)
@@ -397,7 +460,9 @@ class VntVpnService : VpnService() {
                 requestStop()
             }
             ACTION_RECONNECT -> {
-                if (running) {
+                if (waitingForWake) {
+                    tryWakeReconnect("手动重连", force = true)
+                } else if (running) {
                     Thread({
                         appendServiceLog("info", "手动重连：重建网络实例")
                         rebuildNetwork("手动重连", 0, resetBackoff = true)
@@ -414,6 +479,9 @@ class VntVpnService : VpnService() {
                         false
                     }
                     if (prepared) {
+                        synchronized(wakeReconnectLock) { wakeReconnectAttempts = 0 }
+                        waitingForWake = false
+                        cancelScheduledWakeReconnect()
                         synchronized(serviceLogs) { serviceLogs.clear() }
                         resetWatchdogState()
                         appendServiceLog("info", "系统重建服务，恢复组网")
@@ -434,6 +502,8 @@ class VntVpnService : VpnService() {
 
     override fun onRevoke() {
         clearShouldRun(this)
+        waitingForWake = false
+        cancelScheduledWakeReconnect()
         cancelPendingConnectionCheck()
         requestStop()
         super.onRevoke()
@@ -441,13 +511,14 @@ class VntVpnService : VpnService() {
 
     override fun onDestroy() {
         running = false
+        waitingForWake = false
         pendingStartJson = null
+        cancelScheduledWakeReconnect()
         stopWatchdog()
         unregisterSystemStateReceiver()
         unregisterNetworkCallback()
         cancelPendingConnectionCheck()
         eventScheduler.shutdownNow()
-        mainHandler.removeCallbacks(wakeLockRenewRunnable)
         applyKeepAliveLock()
         try {
             network?.stop()
@@ -496,12 +567,16 @@ class VntVpnService : VpnService() {
     private fun requestStop() {
         synchronized(controlLock) {
             pendingStartJson = null
+            waitingForWake = false
+            cancelScheduledWakeReconnect()
             stopVpn()
         }
     }
 
     private fun startVpn(profileJson: String) {
         if (running) return
+        waitingForWake = false
+        cancelScheduledWakeReconnect()
         val profile = try {
             VntProfile.fromJson(JSONObject(profileJson))
         } catch (e: Exception) {
@@ -517,8 +592,8 @@ class VntVpnService : VpnService() {
             return
         }
         profileName = profile.displayName()
+        localDeviceName = profile.deviceName.trim().ifBlank { "本机" }
         currentProfileJson = profileJson
-        pollIntervalMs = if (powerSaving) 5000L else 1000L
         errorMsg = null
         status = VntSnapshot.STATUS_STARTING
         startedAt = 0L
@@ -534,7 +609,7 @@ class VntVpnService : VpnService() {
         currentMtu = (profile.mtu ?: DEFAULT_MTU).coerceIn(576, 65535)
         running = true
         applyKeepAliveLock()
-        startForegroundCompat(buildNotification("正在启动组网…"))
+        startForegroundCompat(buildNotification("正在启动组网…", subText = if (powerSaving) "双进程 · 省电模式" else "双进程 · 连接保活中"))
         publish()
         startPollThread()
         startWatchdog()
@@ -565,7 +640,10 @@ class VntVpnService : VpnService() {
             }
         }
         // 有待重启配置时由控制流继续启动新实例，此时不能 stopSelf
-        if (status == VntSnapshot.STATUS_IDLE && pendingStartJson == null) stopSelf()
+        if (pendingStartJson == null) {
+            currentProfileJson = null
+            if (status == VntSnapshot.STATUS_IDLE) stopSelf()
+        }
     }
 
     /** 组网主流程（worker 线程） */
@@ -590,6 +668,7 @@ class VntVpnService : VpnService() {
             }
             startedAt = System.currentTimeMillis()
             status = VntSnapshot.STATUS_RUNNING
+            synchronized(wakeReconnectLock) { wakeReconnectAttempts = 0 }
             publish()
             synchronized(pollSync) { pollSync.notifyAll() }
             appendServiceLog("info", "组网已连接服务器")
@@ -616,19 +695,49 @@ class VntVpnService : VpnService() {
             network = null
             val wasStopping = status == VntSnapshot.STATUS_STOPPING
             running = false
+            val fail = failure
+            if (fail != null && !wasStopping && powerSaving && pendingStartJson == null && currentProfileJson != null) {
+                // 省电模式（方案 A）：熄屏未充电允许系统休眠，断线后保持服务与期望运行状态，
+                // 等亮屏 / 解锁 / 充电 / 网络恢复后快速重连。
+                enterPowerSavingWait(fail)
+                return
+            }
             applyKeepAliveLock()
-            status = if (failure != null && !wasStopping) VntSnapshot.STATUS_ERROR else VntSnapshot.STATUS_IDLE
-            errorMsg = failure
+            status = if (fail != null && !wasStopping) VntSnapshot.STATUS_ERROR else VntSnapshot.STATUS_IDLE
+            errorMsg = fail
             if (status != VntSnapshot.STATUS_ERROR) startedAt = 0L
             if (status == VntSnapshot.STATUS_ERROR) clearShouldRun(this)
             publish()
             stopPollThread()
             // 重启流程由控制流在 stopVpn 返回后统一拉起新实例；此处只做普通停止的收尾
             if (pendingStartJson == null) {
+                currentProfileJson = null
                 stopForegroundCompat()
                 stopSelf()
             }
         }
+    }
+
+    private fun enterPowerSavingWait(failure: String) {
+        waitingForWake = true
+        status = VntSnapshot.STATUS_IDLE
+        errorMsg = null
+        startedAt = 0L
+        running = false
+        applyKeepAliveLock()
+        appendServiceLog("warn", "连接中断（$failure），省电待机中，亮屏/充电/网络恢复后自动重连")
+        publish()
+        stopPollThread()
+        try {
+            updateNotification(
+                "省电待机中 · 亮屏或充电后自动重连",
+                "VNT 组网待机",
+                "当前已断开连接；亮屏、解锁、充电或网络恢复后自动重连",
+                "双进程 · 省电待机中"
+            )
+        } catch (_: Exception) {
+        }
+        scheduleWakeReconnectIfAllowed()
     }
 
     private fun applyRuntimeSnapshot(net: VntNetwork, change: RuntimeChange) {
@@ -724,6 +833,13 @@ class VntVpnService : VpnService() {
             startedAt = startedAt,
             mtu = currentMtu
         )
+        try {
+            val logs = ArrayList<LogItem>()
+            network?.logs?.let { list -> list.forEach { logs.add(LogItem(it.level, it.time, it.message)) } }
+            synchronized(serviceLogs) { logs.addAll(serviceLogs) }
+            snap = snap.copy(logs = logs)
+        } catch (_: Exception) {
+        }
         val a = api ?: return snap
         if (status != VntSnapshot.STATUS_RUNNING) return snap
         try {
@@ -760,8 +876,18 @@ class VntVpnService : VpnService() {
             })
         } catch (_: Exception) {
         }
+        val selfIp = snap.ip
+        if (selfIp.isNotBlank()) {
+            snap = snap.copy(peers = listOf(PeerItem(
+                ip = selfIp,
+                name = localDeviceName.ifBlank { "本机" },
+                clientType = "VNT",
+                online = true,
+                isSelf = true
+            )))
+        }
         try {
-            snap = snap.copy(peers = a.clientList.map { c ->
+            val remotePeers = a.clientList.filter { it.ip != selfIp }.map { c ->
                 PeerItem(
                     ip = c.ip,
                     name = c.name,
@@ -781,7 +907,8 @@ class VntVpnService : VpnService() {
                     hasTraffic = c.hasTraffic(),
                     advertisedSubnets = c.advertisedSubnets
                 )
-            })
+            }
+            snap = snap.copy(peers = snap.peers + remotePeers)
         } catch (_: Exception) {
         }
         try {
@@ -800,43 +927,29 @@ class VntVpnService : VpnService() {
             })
         } catch (_: Exception) {
         }
-        try {
-            val logs = ArrayList<LogItem>()
-            network?.logs?.let { list -> list.forEach { logs.add(LogItem(it.level, it.time, it.message)) } }
-            synchronized(serviceLogs) { logs.addAll(serviceLogs) }
-            snap = snap.copy(logs = logs)
-        } catch (_: Exception) {
-        }
         return snap
     }
 
     // ==================== 连接保活（唤醒锁 + 看门狗 + 事件调度） ====================
 
     /**
-     * 始终在线唤醒锁：只要 running 就持续持有 PARTIAL_WAKE_LOCK，
-     * 省电模式 / 亮屏熄屏 / 充电状态都不影响持锁。
-     * 5 分钟超时仅作防泄漏保险，运行中约每 4 分钟续期一次。
+     * 唤醒锁策略：
+     * - 普通模式（关闭省电）：只要运行中或等待启动就持续持有 PARTIAL_WAKE_LOCK，无超时、不周期释放/重取。
+     * - 省电模式（方案 A）：仅在「熄屏 + 充电」时持锁；亮屏不持锁；熄屏未充电时释放锁，允许系统休眠。
      */
-    private fun applyKeepAliveLock(renew: Boolean = false) {
+    private fun applyKeepAliveLock() {
         synchronized(wakeLockSync) {
             try {
-                val want = running || pendingStartJson != null
+                val active = running || pendingStartJson != null || waitingForWake
+                val want = if (powerSaving) active && !screenInteractive && charging else active
                 if (want) {
-                    if (renew) {
-                        if (keepAliveLock.isHeld) keepAliveLock.release()
-                        keepAliveLock.acquire(WAKE_LOCK_TIMEOUT_MS)
-                        Log.i(TAG, "keep-alive wake lock renewed")
-                    } else if (!keepAliveLock.isHeld) {
-                        keepAliveLock.acquire(WAKE_LOCK_TIMEOUT_MS)
-                        Log.i(TAG, "keep-alive wake lock acquired")
+                    if (!keepAliveLock.isHeld) {
+                        keepAliveLock.acquire()
+                        Log.i(TAG, "keep-alive wake lock acquired (powerSaving=$powerSaving, screen=$screenInteractive, charging=$charging)")
                     }
-                    scheduleWakeLockRenew()
                 } else if (keepAliveLock.isHeld) {
                     keepAliveLock.release()
-                    mainHandler.removeCallbacks(wakeLockRenewRunnable)
                     Log.i(TAG, "keep-alive wake lock released")
-                } else {
-                    mainHandler.removeCallbacks(wakeLockRenewRunnable)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "keep-alive wake lock failed", e)
@@ -844,11 +957,65 @@ class VntVpnService : VpnService() {
         }
     }
 
-    private fun scheduleWakeLockRenew() {
-        mainHandler.removeCallbacks(wakeLockRenewRunnable)
-        if (!running) return
-        val delay = WAKE_LOCK_RENEW_MS + Random.nextLong(0L, WAKE_LOCK_RENEW_JITTER_MS + 1L)
-        mainHandler.postDelayed(wakeLockRenewRunnable, delay)
+    /** 亮屏 / 解锁 / 充电等唤醒时机：同步持锁策略，并在省电待机时立即重连 */
+    private fun onWakeOpportunity(reason: String) {
+        applyKeepAliveLock()
+        if (waitingForWake) {
+            if (!powerSaving || screenInteractive || charging) {
+                tryWakeReconnect(reason)
+            }
+            return
+        }
+        if (running && status == VntSnapshot.STATUS_RUNNING) {
+            submitConnectionCheck(reason, networkChanged = false)
+        }
+    }
+
+    /** 省电待机后的自动重连；亮屏未充电且非强制时不触发，避免打断系统休眠 */
+    private fun tryWakeReconnect(reason: String, force: Boolean = false, fromRetry: Boolean = false): Boolean {
+        if (!waitingForWake) return false
+        if (powerSaving && !force && !screenInteractive && !charging) return false
+        val json = currentProfileJson ?: return false
+        synchronized(controlLock) {
+            if (!waitingForWake) return true
+            if (powerSaving && !force && !screenInteractive && !charging) return false
+            waitingForWake = false
+            cancelScheduledWakeReconnect()
+            if (!fromRetry) synchronized(wakeReconnectLock) { wakeReconnectAttempts = 0 }
+            appendServiceLog("info", "自动重连：$reason")
+            startVpn(json)
+            return true
+        }
+    }
+
+    private fun cancelScheduledWakeReconnect() {
+        synchronized(wakeReconnectLock) {
+            pendingWakeReconnectFuture?.cancel(false)
+            pendingWakeReconnectFuture = null
+        }
+    }
+
+    /** 省电待机且屏幕可用/正在充电时，按 3s → 6s → 12s → 24s → 30s 退避重试 */
+    private fun scheduleWakeReconnectIfAllowed() {
+        if (!waitingForWake || !powerSaving) return
+        if (!screenInteractive && !charging) return
+        synchronized(wakeReconnectLock) {
+            if (!waitingForWake) return
+            val attempt = wakeReconnectAttempts.coerceAtMost(4)
+            val delay = minOf(WAKE_RECONNECT_BASE_MS shl attempt, WAKE_RECONNECT_MAX_MS) +
+                Random.nextLong(0L, 1001L)
+            pendingWakeReconnectFuture?.cancel(false)
+            try {
+                pendingWakeReconnectFuture = eventScheduler.schedule({
+                    if (waitingForWake && (screenInteractive || charging)) {
+                        synchronized(wakeReconnectLock) { wakeReconnectAttempts++ }
+                        tryWakeReconnect("省电模式自动重试", fromRetry = true)
+                    }
+                }, delay, TimeUnit.MILLISECONDS)
+            } catch (_: Exception) {
+                pendingWakeReconnectFuture = null
+            }
+        }
     }
 
     private fun registerSystemStateReceiver() {
@@ -856,6 +1023,7 @@ class VntVpnService : VpnService() {
         try {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_POWER_CONNECTED)
                 addAction(Intent.ACTION_POWER_DISCONNECTED)
@@ -1117,7 +1285,7 @@ class VntVpnService : VpnService() {
                     synchronized(pollSync) {
                         if (!snapshotRefreshPending && running) {
                             if (status == VntSnapshot.STATUS_RUNNING && callbacks.registeredCallbackCount > 0) {
-                                pollSync.wait(effectivePollIntervalMs())
+                                pollSync.wait(POLL_INTERVAL_MS)
                             } else {
                                 pollSync.wait()
                             }
@@ -1133,9 +1301,7 @@ class VntVpnService : VpnService() {
         t.start()
     }
 
-    /** 省电模式仅降低界面/通知刷新频率，不影响后台连接保活 */
-    private fun effectivePollIntervalMs(): Long = pollIntervalMs.coerceAtLeast(1000L)
-
+    /** 前台流量与界面刷新固定 1s，不受省电模式影响 */
     private fun stopPollThread() {
         val t = pollThread
         pollThread = null
@@ -1154,7 +1320,12 @@ class VntVpnService : VpnService() {
         }
     }
 
-    private fun buildNotification(text: String, title: String = "VNT", bigText: String? = null): Notification {
+    private fun buildNotification(
+        text: String,
+        title: String = "VNT",
+        bigText: String? = null,
+        subText: String = "双进程 · 连接保活中"
+    ): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -1172,7 +1343,7 @@ class VntVpnService : VpnService() {
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setSubText("双进程 · 连接保活中")
+            .setSubText(subText)
             .addAction(0, "重连", reconnectPi)
             .addAction(0, "停止", stopPi)
         if (bigText != null) {
@@ -1181,9 +1352,14 @@ class VntVpnService : VpnService() {
         return builder.build()
     }
 
-    private fun updateNotification(text: String, title: String = "VNT", bigText: String? = null) {
+    private fun updateNotification(
+        text: String,
+        title: String = "VNT",
+        bigText: String? = null,
+        subText: String = "双进程 · 连接保活中"
+    ) {
         val nm = getSystemService(NotificationManager::class.java) ?: return
-        nm.notify(NOTIF_ID, buildNotification(text, title, bigText))
+        nm.notify(NOTIF_ID, buildNotification(text, title, bigText, subText))
     }
 
     private fun cacheFromSnapshot(snap: VntSnapshot) {
@@ -1205,8 +1381,8 @@ class VntVpnService : VpnService() {
     }
 
     /**
-     * 常驻通知：状态变化时立即更新；普通模式+UI 在前台时最多 5 秒刷新一次；
-     * 省电模式/后台只做状态变化更新，不重复查询 JNI，也不显示实时网速。
+     * 常驻通知：状态变化时立即更新；UI 在前台时最多 5 秒刷新一次；
+     * 后台只做状态变化更新，不重复查询 JNI，也不显示实时网速。
      */
     private fun maybeUpdateRunningNotification(force: Boolean = false) {
         if (status != VntSnapshot.STATUS_RUNNING) return
@@ -1215,7 +1391,7 @@ class VntVpnService : VpnService() {
         val nowElapsed = SystemClock.elapsedRealtime()
         val stateChanged = stateSig != lastNotificationStateSig
         val uiBound = callbacks.registeredCallbackCount > 0
-        val allowPeriodic = !powerSaving && uiBound
+        val allowPeriodic = uiBound
         if (!force && !stateChanged && !(allowPeriodic && nowElapsed - lastNotificationAt >= NOTIFY_MIN_INTERVAL_MS)) return
         val now = System.currentTimeMillis()
         val durSec = if (startedAt > 0) ((now - startedAt) / 1000).coerceAtLeast(0) else 0
@@ -1226,7 +1402,12 @@ class VntVpnService : VpnService() {
             append("时长 ${Fmt.dur(durSec)}")
         }
         try {
-            updateNotification(short, "VNT 组网中 · $profileName", big)
+            updateNotification(
+                short,
+                "VNT 组网中 · $profileName",
+                big,
+                if (powerSaving) "双进程 · 省电模式" else "双进程 · 连接保活中"
+            )
             lastNotificationStateSig = stateSig
             lastNotificationAt = nowElapsed
         } catch (_: Exception) {

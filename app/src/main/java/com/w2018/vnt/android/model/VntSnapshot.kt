@@ -20,7 +20,8 @@ data class PeerItem(
     val txBytes: Long = 0,
     val rxBytes: Long = 0,
     val hasTraffic: Boolean = false,
-    val advertisedSubnets: List<String> = emptyList()
+    val advertisedSubnets: List<String> = emptyList(),
+    val isSelf: Boolean = false
 )
 
 data class ServerItem(
@@ -72,8 +73,9 @@ data class VntSnapshot(
 ) {
     val isRunning: Boolean get() = status == STATUS_RUNNING
     val onlinePeers: List<PeerItem> get() = peers.filter { it.online }
-    val directCount: Int get() = onlinePeers.count { it.direct }
-    val relayCount: Int get() = onlinePeers.count { !it.direct }
+    val remoteOnlinePeers: List<PeerItem> get() = onlinePeers.filter { !it.isSelf }
+    val directCount: Int get() = remoteOnlinePeers.count { it.direct }
+    val relayCount: Int get() = remoteOnlinePeers.count { !it.direct }
     val connectedServers: Int get() = servers.count { it.connected }
 
     fun toJson(): JSONObject {
@@ -123,6 +125,7 @@ data class VntSnapshot(
                     put("rxBytes", p.rxBytes)
                     put("hasTraffic", p.hasTraffic)
                     put("advertisedSubnets", JSONArray(p.advertisedSubnets))
+                    put("isSelf", p.isSelf)
                 })
             }
         })
@@ -210,7 +213,8 @@ data class VntSnapshot(
                         txBytes = p.optLong("txBytes"),
                         rxBytes = p.optLong("rxBytes"),
                         hasTraffic = p.optBoolean("hasTraffic"),
-                        advertisedSubnets = subnets
+                        advertisedSubnets = subnets,
+                        isSelf = p.optBoolean("isSelf")
                     ))
                 }
             }

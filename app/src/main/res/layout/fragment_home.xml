@@ -238,7 +238,7 @@
                 android:textStyle="bold"
                 android:visibility="gone" />
 
-            <!-- 运行标记：保活中 / 双进程（固定） / 省电采样 -->
+            <!-- 运行标记：保活中 / 双进程（固定） / 省电模式 -->
             <LinearLayout
                 android:id="@+id/heroFlags"
                 android:layout_width="match_parent"
@@ -330,7 +330,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
-                        android:text="省电 · 5s 采样"
+                        android:text="省电 · 熄屏休眠"
                         android:textColor="@color/amber"
                         android:textSize="11sp"
                         android:textStyle="bold" />
@@ -618,7 +618,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="5dp"
-                android:text="省电模式 · 5s 采样"
+                android:text="省电模式 · 熄屏未充电时休眠，亮屏/充电后自动重连"
                 android:textColor="@color/amber"
                 android:textSize="11sp"
                 android:textStyle="bold"

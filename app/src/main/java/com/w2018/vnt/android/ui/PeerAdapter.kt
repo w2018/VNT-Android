@@ -47,8 +47,42 @@ class PeerAdapter(private val onClick: (PeerItem) -> Unit) : RecyclerView.Adapte
         val cAmber = Ui.color(ctx, R.color.amber)
         val cRed = Ui.color(ctx, R.color.red)
 
-        b.tvAvatar.text = p.name.ifBlank { "?" }.substring(0, 1)
-        b.tvName.text = p.name.ifBlank { "未知设备" }
+        b.tvAvatar.text = p.name.ifBlank { if (p.isSelf) "本" else "?" }.substring(0, 1)
+        b.tvName.text = p.name.ifBlank { if (p.isSelf) "本机" else "未知设备" }
+
+        if (p.isSelf) {
+            b.tvTag.text = "本机"
+            b.tvTag.setBackgroundResource(R.drawable.bg_pill_amber)
+            b.tvTag.setTextColor(cAmber)
+
+            b.viewStatusDot.backgroundTintList = ColorStateList.valueOf(cGreenDot)
+            b.tvStatus.text = "在线"
+            b.tvStatus.setTextColor(cGreen)
+            b.root.alpha = 1f
+
+            val sb = SpannableStringBuilder()
+            val ipStart = sb.length
+            sb.append(p.ip)
+            sb.setSpan(TypefaceSpan("monospace"), ipStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.append(" · ")
+            val modeStart = sb.length
+            sb.append("本机")
+            sb.setSpan(ForegroundColorSpan(cAccent), modeStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(StyleSpan(Typeface.BOLD), modeStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            b.tvRow2.text = sb
+            b.tvRow2.setOnClickListener { onClick(p) }
+            b.tvRow2.setOnLongClickListener {
+                if (p.ip.isNotBlank()) {
+                    Ui.copy(ctx, "节点 IP", p.ip, "已复制 IP：${p.ip}")
+                }
+                true
+            }
+
+            b.tvRow3.text = "当前设备"
+            b.ivLock.visibility = View.GONE
+            b.root.setOnClickListener { onClick(p) }
+            return
+        }
 
         val type = p.clientType.ifBlank { "?" }
         b.tvTag.text = type

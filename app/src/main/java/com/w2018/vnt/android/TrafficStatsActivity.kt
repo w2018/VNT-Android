@@ -18,7 +18,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.w2018.vnt.android.core.Fmt
-import com.w2018.vnt.android.core.SettingsStore
 import com.w2018.vnt.android.core.Ui
 import com.w2018.vnt.android.core.VntController
 import com.w2018.vnt.android.core.dp
@@ -40,7 +39,6 @@ class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
     private lateinit var binding: ActivityTrafficStatsBinding
     private lateinit var controller: VntController
     private lateinit var traffic: TrafficStore
-    private lateinit var settings: SettingsStore
 
     private var range = "1m"
     private var selectedDay: Int? = null
@@ -69,7 +67,6 @@ class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
 
         controller = VntController.get(this)
         traffic = TrafficStore.get(this)
-        settings = SettingsStore.get(this)
 
         binding.btnBack.setOnClickListener { finish() }
         binding.btnReset.setOnClickListener { showResetDialog() }
@@ -166,7 +163,7 @@ class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
         val binding = _binding ?: return
         binding.tvSpeedRx.text = Fmt.speed(traffic.rateRx)
         binding.tvSpeedTx.text = Fmt.speed(traffic.rateTx)
-        binding.tvLiveNote.text = if (settings.powerSaving) "省电模式 · 5s 采样" else "1s 采样"
+        binding.tvLiveNote.text = "1s 采样"
         Ui.setSeg(binding.seg1m, range == "1m")
         Ui.setSeg(binding.seg15m, range == "15m")
         Ui.setSeg(binding.seg1h, range == "1h")
@@ -219,7 +216,7 @@ class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
         binding.mvAvgTx.text = if (st.durationSec > 0) Fmt.speed(st.avgTx) else "—"
         binding.mvPeakRx.text = if (st.peakRx > 0) Fmt.speed(st.peakRx) else "—"
         binding.mvPeakTx.text = if (st.peakTx > 0) Fmt.speed(st.peakTx) else "—"
-        binding.mvSamples.text = (if (settings.powerSaving) "5s" else "1s") + " · ${st.samples} 次"
+        binding.mvSamples.text = "1s · ${st.samples} 次"
     }
 
     // ==================== 今日与累计 + 近 7 天 ====================
@@ -275,7 +272,7 @@ class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
         val cText3 = Ui.color(this, R.color.text3)
         val cLine = Ui.color(this, R.color.line)
 
-        val online = snap.peers.filter { it.online }.sortedByDescending { it.txBytes + it.rxBytes }
+        val online = snap.peers.filter { it.online && !it.isSelf }.sortedByDescending { it.txBytes + it.rxBytes }
         binding.tvNodeNote.text = "在线 ${online.size} 个 · 点按展开明细"
         binding.boxNodes.removeAllViews()
 

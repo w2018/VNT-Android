@@ -14,7 +14,7 @@ class SettingsStore private constructor(context: Context) {
         get() = prefs.getString("theme_mode", "system") ?: "system"
         set(value) = prefs.edit().putString("theme_mode", value).apply()
 
-    /** 省电模式：界面/通知刷新 1s → 5s（不释放唤醒锁，不影响后台连接保活） */
+    /** 省电模式：开启后允许熄屏未充电时休眠并在亮屏/充电/网络恢复后自动重连；前台流量与界面固定 1s 刷新 */
     var powerSaving: Boolean
         get() = prefs.getBoolean("power_saving", false)
         set(value) = prefs.edit().putBoolean("power_saving", value).apply()
@@ -28,8 +28,6 @@ class SettingsStore private constructor(context: Context) {
     var bootStart: Boolean
         get() = prefs.getBoolean("boot_start", false)
         set(value) = prefs.edit().putBoolean("boot_start", value).apply()
-
-    fun pollIntervalMs(): Long = if (powerSaving) 5000L else 1000L
 
     fun applyTheme() {
         val mode = when (themeMode) {
