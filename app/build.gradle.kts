@@ -27,8 +27,8 @@ android {
         applicationId = "com.w2018.vnt.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
 
         ndk {
             // 仓库内置 arm64-v8a；本地存在 x86_64 时一并打包，便于模拟器调试

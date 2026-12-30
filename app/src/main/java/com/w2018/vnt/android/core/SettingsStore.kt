@@ -14,15 +14,10 @@ class SettingsStore private constructor(context: Context) {
         get() = prefs.getString("theme_mode", "system") ?: "system"
         set(value) = prefs.edit().putString("theme_mode", value).apply()
 
-    /** 省电模式：运行期采样与界面刷新 1s → 5s（不降低组网转发性能） */
+    /** 省电模式：界面/通知刷新 1s → 5s（不释放唤醒锁，不影响后台连接保活） */
     var powerSaving: Boolean
         get() = prefs.getBoolean("power_saving", false)
         set(value) = prefs.edit().putBoolean("power_saving", value).apply()
-
-    /** 连接保活：组网期间持有唤醒锁，保持与服务端的连接（心跳 + 掉线自动重连） */
-    var keepAlive: Boolean
-        get() = prefs.getBoolean("keep_alive", true)
-        set(value) = prefs.edit().putBoolean("keep_alive", value).apply()
 
     /** 打开 App 时自动启动上次使用的配置 */
     var autoConnect: Boolean

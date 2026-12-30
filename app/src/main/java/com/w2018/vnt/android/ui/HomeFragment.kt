@@ -349,7 +349,7 @@ class HomeFragment : Fragment(), VntController.Listener, UpdateManager.Listener 
         // 运行标记
         b.heroFlags.visibility = if (running) View.VISIBLE else View.GONE
         if (running) {
-            b.flagKeepAlive.visibility = if (settings.keepAlive) View.VISIBLE else View.GONE
+            b.flagKeepAlive.visibility = View.VISIBLE
             b.flagPower.visibility = if (settings.powerSaving) View.VISIBLE else View.GONE
         }
         // 运行时长（每秒刷新；非运行态隐藏并停止计时）

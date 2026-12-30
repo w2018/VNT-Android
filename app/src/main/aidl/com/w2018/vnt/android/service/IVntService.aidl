@@ -19,13 +19,10 @@ interface IVntService {
     /** 请求立即采样并推送一次最新快照（页面切入/手动刷新时调用） */
     oneway void refreshSnapshot();
 
-    /** 设置运行期采样/刷新间隔（省电模式 5000ms，普通 1000ms） */
+    /** 设置 UI 刷新间隔（省电模式 5000ms，普通 1000ms） */
     void setPollInterval(int intervalMs);
 
-    /** 连接保活：组网期间持有唤醒锁，保持与服务端的连接（心跳/自动重连） */
-    void setKeepAlive(boolean enabled);
-
-    /** 省电模式：熄屏时释放唤醒锁、降低采样频率，亮屏/充电自动恢复 */
+    /** 省电模式：仅降低界面/通知刷新频率，不影响后台连接与唤醒锁 */
     void setPowerSaving(boolean enabled);
 
     /** 查询对端 NAT 信息（JSON 或 "null"） */

@@ -17,7 +17,7 @@ import com.w2018.vnt.android.core.VntController
 import com.w2018.vnt.android.databinding.ActivitySettingsBinding
 import com.w2018.vnt.android.ui.UpdateDialog
 
-/** 设置页：外观 / 流量统计入口 / 运行与保活 / 关于（作者、开源地址、检查更新） */
+/** 设置页：外观 / 流量统计入口 / 运行与后台 / 关于（作者、开源地址、检查更新） */
 class SettingsActivity : AppCompatActivity(), UpdateManager.Listener {
 
     private lateinit var binding: ActivitySettingsBinding
@@ -50,7 +50,6 @@ class SettingsActivity : AppCompatActivity(), UpdateManager.Listener {
         // 开关初值（不触发回调）
         applyingInit = true
         binding.swPower.setChecked(settings.powerSaving)
-        binding.swKeep.setChecked(settings.keepAlive)
         binding.swAuto.setChecked(settings.autoConnect)
         binding.swBoot.setChecked(settings.bootStart)
         applyingInit = false
@@ -60,14 +59,7 @@ class SettingsActivity : AppCompatActivity(), UpdateManager.Listener {
                 settings.powerSaving = on
                 controller.setPowerSaving(on)
                 controller.setPollInterval(settings.pollIntervalMs())
-                Ui.toast(this, if (on) "省电模式已开启：熄屏释放唤醒锁，5s 采样" else "省电模式已关闭：持续保活，1s 采样")
-            }
-        }
-        binding.swKeep.onCheckedChange = { on ->
-            if (!applyingInit) {
-                settings.keepAlive = on
-                controller.setKeepAlive(on)
-                Ui.toast(this, if (on) "连接保活已开启：保持与服务端的连接" else "连接保活已关闭")
+                Ui.toast(this, if (on) "省电模式已开启：界面/通知刷新降至 5s，不影响后台连接" else "省电模式已关闭：界面刷新恢复 1s，后台连接不变")
             }
         }
         binding.swAuto.onCheckedChange = { on ->
@@ -99,7 +91,7 @@ class SettingsActivity : AppCompatActivity(), UpdateManager.Listener {
 
     override fun onStart() {
         super.onStart()
-        // 绑定组网服务：进入设置页即可即时下发省电模式 / 连接保活等运行期设置
+        // 绑定组网服务：进入设置页即可即时下发省电模式等运行期设置
         controller.bind()
         update.addListener(this)
         renderUpdateChip()
@@ -138,7 +130,6 @@ class SettingsActivity : AppCompatActivity(), UpdateManager.Listener {
 
     private fun renderSwitches() {
         binding.swPower.setChecked(settings.powerSaving)
-        binding.swKeep.setChecked(settings.keepAlive)
         binding.swAuto.setChecked(settings.autoConnect)
         binding.swBoot.setChecked(settings.bootStart)
     }

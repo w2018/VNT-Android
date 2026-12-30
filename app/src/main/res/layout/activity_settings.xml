@@ -215,7 +215,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- ========== 运行与保活 ========== -->
+            <!-- ========== 运行与后台 ========== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -229,7 +229,7 @@
                     style="@style/Vnt.GroupTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="运行与保活" />
+                    android:text="运行与后台" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -266,58 +266,13 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
                                 android:lineSpacingExtra="2dp"
-                                android:text="运行期采样 1s → 5s；熄屏释放唤醒锁省电，亮屏/充电自动恢复"
+                                android:text="界面/通知刷新 1s → 5s；不释放唤醒锁，不影响后台连接"
                                 android:textColor="@color/text3"
                                 android:textSize="11.5sp" />
                         </LinearLayout>
 
                         <com.w2018.vnt.android.view.VntSwitch
                             android:id="@+id/swPower"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp" />
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:background="@color/line" />
-
-                    <!-- 保活功能 -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingTop="11dp"
-                        android:paddingBottom="11dp">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:text="连接保活"
-                                android:textColor="@color/text"
-                                android:textSize="13.5sp"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:lineSpacingExtra="2dp"
-                                android:text="保持与服务端的连接：持锁维持心跳，看门狗监测服务端连接，掉线自动重连"
-                                android:textColor="@color/text3"
-                                android:textSize="11.5sp" />
-                        </LinearLayout>
-
-                        <com.w2018.vnt.android.view.VntSwitch
-                            android:id="@+id/swKeep"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="12dp" />

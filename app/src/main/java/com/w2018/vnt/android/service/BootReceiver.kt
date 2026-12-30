@@ -44,15 +44,17 @@ class BootReceiver : BroadcastReceiver() {
             }
         }
 
+        val profileJson = profile.toJson().toString()
+        VntVpnService.markShouldRun(app, profileJson)
         val start = Intent(app, VntVpnService::class.java).apply {
             setAction(VntVpnService.ACTION_START)
-            putExtra(VntVpnService.EXTRA_PROFILE, profile.toJson().toString())
-            putExtra(VntVpnService.EXTRA_KEEP_ALIVE, settings.keepAlive)
+            putExtra(VntVpnService.EXTRA_PROFILE, profileJson)
             putExtra(VntVpnService.EXTRA_POWER_SAVING, settings.powerSaving)
         }
         try {
             ContextCompat.startForegroundService(app, start)
         } catch (_: Exception) {
+            VntVpnService.clearShouldRun(app)
         }
     }
 

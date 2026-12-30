@@ -67,7 +67,6 @@ class VntController private constructor(context: Context) {
             try {
                 svc?.registerCallback(callback)
                 svc?.setPollInterval(SettingsStore.get(appContext).pollIntervalMs().toInt())
-                svc?.setKeepAlive(SettingsStore.get(appContext).keepAlive)
                 svc?.setPowerSaving(SettingsStore.get(appContext).powerSaving)
                 svc?.snapshot?.let { handleSnapshot(it) }
                 svc?.refreshSnapshot()
@@ -150,7 +149,6 @@ class VntController private constructor(context: Context) {
         val intent = Intent(appContext, VntVpnService::class.java).apply {
             action = VntVpnService.ACTION_START
             putExtra(VntVpnService.EXTRA_PROFILE, profileJson)
-            putExtra(VntVpnService.EXTRA_KEEP_ALIVE, SettingsStore.get(appContext).keepAlive)
             putExtra(VntVpnService.EXTRA_POWER_SAVING, SettingsStore.get(appContext).powerSaving)
         }
         try {
@@ -194,7 +192,6 @@ class VntController private constructor(context: Context) {
         val intent = Intent(appContext, VntVpnService::class.java).apply {
             action = VntVpnService.ACTION_START
             putExtra(VntVpnService.EXTRA_PROFILE, profileJson)
-            putExtra(VntVpnService.EXTRA_KEEP_ALIVE, SettingsStore.get(appContext).keepAlive)
             putExtra(VntVpnService.EXTRA_POWER_SAVING, SettingsStore.get(appContext).powerSaving)
         }
         try {
@@ -229,16 +226,7 @@ class VntController private constructor(context: Context) {
         }
     }
 
-    /** 连接保活开关：通知 :vpn 进程持有/释放唤醒锁（保持与服务端的连接） */
-    fun setKeepAlive(enabled: Boolean) {
-        val svc = service ?: return
-        try {
-            svc.setKeepAlive(enabled)
-        } catch (_: RemoteException) {
-        }
-    }
-
-    /** 省电模式开关：熄屏释放唤醒锁、降低采样频率 */
+    /** 省电模式开关：仅降低界面/通知刷新频率，不影响后台连接保活 */
     fun setPowerSaving(enabled: Boolean) {
         val svc = service ?: return
         try {

@@ -74,6 +74,18 @@ class UpdateManager private constructor(context: Context) {
     private var lastBytes: Long = 0L
     private var lastBytesAt: Long = 0L
     private var pollScheduled = false
+    @Volatile
+    private var downloadCandidates: List<String> = emptyList()
+    @Volatile
+    private var candidateIndex: Int = 0
+    @Volatile
+    private var candidateSwitchInProgress: Boolean = false
+    @Volatile
+    private var candidateLastProgressAt: Long = 0L
+    @Volatile
+    private var candidateLastProgressBytes: Long = 0L
+    @Volatile
+    private var downloadGeneration: Int = 0
 
     @Volatile
     private var downloadId: Long = prefs.getLong("dl_id", -1L)
@@ -198,61 +210,151 @@ class UpdateManager private constructor(context: Context) {
         }
     }
 
-    /** 对当前 Available 状态开始下载 */
+    /** 对当前 Available 状态开始下载：代理前缀依次尝试，最后官方地址兜底 */
     fun startDownload() {
         val cur = info ?: return
         if (state != UpdateState.AVAILABLE && state != UpdateState.ERROR) return
+        val official = cur.apkUrl
+        if (official.isNullOrBlank()) {
+            error = "该 Release 没有可下载的 APK 资源"
+            notifyListeners()
+            return
+        }
+        val generation = ++downloadGeneration
+        downloadCandidates = buildDownloadCandidates(official)
+        candidateIndex = 0
+        candidateSwitchInProgress = false
+        candidateLastProgressBytes = 0L
+        candidateLastProgressAt = System.currentTimeMillis()
         state = UpdateState.DOWNLOADING
+        error = null
         downloaded = 0L
         total = cur.apkSize
         speed = 0L
         lastBytes = 0L
         lastBytesAt = 0L
         postNotify()
-        io.execute {
-            try {
-                val url = cur.apkUrl ?: throw IOException("该 Release 没有可下载的 APK 资源")
-                val name = safeFileName(cur)
-                val oldId = downloadId
-                if (oldId > 0) {
-                    try {
-                        dm.remove(oldId)
-                    } catch (_: Exception) {
-                    }
-                }
-                val dir = downloadDir()
-                dir.mkdirs()
-                val old = File(dir, name)
-                if (old.exists()) old.delete()
-                val req = DownloadManager.Request(Uri.parse(url))
-                    .setTitle("VNT ${cur.tagName}")
-                    .setDescription("正在下载更新安装包")
-                    .setMimeType("application/vnd.android.package-archive")
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalFilesDir(app, Environment.DIRECTORY_DOWNLOADS, name)
-                    .setAllowedOverMetered(true)
-                    .setAllowedOverRoaming(true)
-                val newId = dm.enqueue(req)
-                downloadId = newId
-                prefs.edit()
-                    .putLong("dl_id", newId)
-                    .putString("dl_tag", cur.tagName)
-                    .putString("dl_name", name)
-                    .putLong("dl_size", cur.apkSize)
-                    .apply()
-                main.post {
-                    if (state == UpdateState.DOWNLOADING) {
-                        schedulePoll()
-                        notifyListeners()
-                    }
-                }
-            } catch (e: Exception) {
-                main.post {
-                    error = e.message ?: "下载启动失败"
-                    state = UpdateState.AVAILABLE
-                    notifyListeners()
+        io.execute { startCandidate(0, generation) }
+    }
+
+    private fun buildDownloadCandidates(officialUrl: String): List<String> {
+        val out = ArrayList<String>()
+        for (prefix in PROXY_PREFIXES) {
+            val normalized = if (prefix.endsWith("/")) prefix else "$prefix/"
+            out.add(normalized + officialUrl)
+        }
+        out.add(officialUrl)
+        return out
+    }
+
+    /** 启动指定候选地址的下载（IO 线程执行） */
+    private fun startCandidate(index: Int, generation: Int) {
+        if (generation != downloadGeneration || state != UpdateState.DOWNLOADING) return
+        val cur = info ?: return
+        val list = downloadCandidates
+        if (index >= list.size) {
+            failDownload("下载失败：代理与官方地址均不可用")
+            return
+        }
+        try {
+            val oldId = downloadId
+            if (oldId > 0) {
+                try {
+                    dm.remove(oldId)
+                } catch (_: Exception) {
                 }
             }
+            val name = safeFileName(cur)
+            val dir = downloadDir()
+            dir.mkdirs()
+            val old = File(dir, name)
+            if (old.exists()) {
+                old.delete()
+                if (old.exists()) {
+                    try {
+                        Thread.sleep(200)
+                    } catch (_: InterruptedException) {
+                    }
+                    old.delete()
+                }
+            }
+            val req = DownloadManager.Request(Uri.parse(list[index]))
+                .setTitle("VNT ${cur.tagName}")
+                .setDescription("正在下载更新安装包")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(app, Environment.DIRECTORY_DOWNLOADS, name)
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(true)
+            val newId = dm.enqueue(req)
+            if (generation != downloadGeneration || state != UpdateState.DOWNLOADING) {
+                try {
+                    dm.remove(newId)
+                } catch (_: Exception) {
+                }
+                return
+            }
+            candidateIndex = index
+            candidateLastProgressBytes = 0L
+            candidateLastProgressAt = System.currentTimeMillis()
+            downloadId = newId
+            prefs.edit()
+                .putLong("dl_id", newId)
+                .putString("dl_tag", cur.tagName)
+                .putString("dl_name", name)
+                .putLong("dl_size", cur.apkSize)
+                .apply()
+            main.post {
+                if (generation != downloadGeneration || state != UpdateState.DOWNLOADING) return@post
+                candidateSwitchInProgress = false
+                lastBytes = 0L
+                lastBytesAt = 0L
+                speed = 0L
+                schedulePoll()
+                notifyListeners()
+            }
+        } catch (e: Exception) {
+            if (generation != downloadGeneration || state != UpdateState.DOWNLOADING) return
+            val next = index + 1
+            if (next < list.size) {
+                startCandidate(next, generation)
+            } else {
+                failDownload(e.message ?: "下载启动失败")
+            }
+        }
+    }
+
+    /** 当前候选地址失败或超时后切换下一个；代理耗尽后由官方地址兜底 */
+    private fun switchToNextCandidate(reason: String) {
+        if (state != UpdateState.DOWNLOADING || candidateSwitchInProgress) return
+        val list = downloadCandidates
+        val next = candidateIndex + 1
+        if (next >= list.size) {
+            failDownload("下载失败：$reason；代理与官方地址均不可用")
+            return
+        }
+        candidateSwitchInProgress = true
+        candidateLastProgressBytes = 0L
+        candidateLastProgressAt = System.currentTimeMillis()
+        downloaded = 0L
+        speed = 0L
+        lastBytes = 0L
+        lastBytesAt = 0L
+        error = null
+        notifyListeners()
+        val generation = downloadGeneration
+        io.execute { startCandidate(next, generation) }
+    }
+
+    private fun failDownload(message: String) {
+        main.post {
+            if (state != UpdateState.DOWNLOADING) return@post
+            candidateSwitchInProgress = false
+            speed = 0L
+            downloaded = 0L
+            error = message
+            state = UpdateState.AVAILABLE
+            notifyListeners()
         }
     }
 
@@ -263,6 +365,7 @@ class UpdateManager private constructor(context: Context) {
     }
 
     private fun pollDownload() {
+        if (candidateSwitchInProgress) return
         val id = downloadId
         if (id <= 0) return
         val q = DownloadManager.Query().setFilterById(id)
@@ -273,8 +376,12 @@ class UpdateManager private constructor(context: Context) {
                 val bytes = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
                 val tot = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
                 if (tot > 0) total = tot
-                downloaded = bytes
                 val now = System.currentTimeMillis()
+                if (bytes > candidateLastProgressBytes) {
+                    candidateLastProgressBytes = bytes
+                    candidateLastProgressAt = now
+                }
+                downloaded = bytes
                 if (lastBytesAt > 0 && now > lastBytesAt) {
                     val delta = (bytes - lastBytes).coerceAtLeast(0L)
                     speed = delta * 1000L / (now - lastBytesAt)
@@ -284,18 +391,39 @@ class UpdateManager private constructor(context: Context) {
                 when (st) {
                     DownloadManager.STATUS_SUCCESSFUL -> {
                         speed = 0L
-                        if (total <= 0) total = bytes
-                        downloaded = total
-                        state = UpdateState.DOWNLOADED
-                        notifyListeners()
+                        val expected = info?.apkSize ?: 0L
+                        val file = downloadedFile()
+                        val actual = file?.length() ?: bytes
+                        if (expected > 0 && actual != expected) {
+                            switchToNextCandidate("下载文件大小校验失败（$actual/$expected）")
+                        } else {
+                            if (actual > 0) {
+                                downloaded = actual
+                                if (total <= 0) total = actual
+                            } else if (total <= 0) {
+                                total = bytes
+                                downloaded = total
+                            }
+                            candidateSwitchInProgress = false
+                            state = UpdateState.DOWNLOADED
+                            notifyListeners()
+                        }
                     }
                     DownloadManager.STATUS_FAILED -> {
                         speed = 0L
-                        error = "下载失败（错误码 ${c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))}）"
-                        state = UpdateState.AVAILABLE
-                        notifyListeners()
+                        val reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                        switchToNextCandidate("下载失败（错误码 $reason）")
                     }
-                    else -> notifyListeners()
+                    else -> {
+                        // 代理地址 30 秒无有效进度则切换下一候选；最后一个官方地址交给系统下载器自身超时处理
+                        if (candidateIndex < downloadCandidates.lastIndex &&
+                            now - candidateLastProgressAt >= PROXY_TIMEOUT_MS
+                        ) {
+                            switchToNextCandidate("代理地址 30 秒无下载进度")
+                        } else {
+                            notifyListeners()
+                        }
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -303,6 +431,9 @@ class UpdateManager private constructor(context: Context) {
     }
 
     fun cancelDownload() {
+        downloadGeneration++
+        candidateSwitchInProgress = false
+        downloadCandidates = emptyList()
         val id = downloadId
         if (id > 0) {
             try {
@@ -354,6 +485,11 @@ class UpdateManager private constructor(context: Context) {
         const val AUTHOR_URL = "https://github.com/w2018"
         const val VNT_REPO = "https://github.com/vnt-dev/vnt"
         const val VNT_CORE_VERSION = "2.0.13"
+        private val PROXY_PREFIXES = listOf(
+            "https://gh-proxy.org/",
+            "https://v4.gh-proxy.org/"
+        )
+        private const val PROXY_TIMEOUT_MS = 30_000L
 
         @Volatile
         private var instance: UpdateManager? = null
