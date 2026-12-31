@@ -266,7 +266,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
                                 android:lineSpacingExtra="2dp"
-                                android:text="关闭时运行期间持续持有唤醒锁；开启后熄屏未充电允许休眠，亮屏/充电/网络恢复后自动重连；流量与界面仍 1s 刷新"
+                                android:text="关闭时运行期间持续持有唤醒锁；开启后熄屏未充电允许休眠，亮屏/充电/网络恢复后自动重连；流量与界面仍 2s 刷新"
                                 android:textColor="@color/text3"
                                 android:textSize="11.5sp" />
                         </LinearLayout>

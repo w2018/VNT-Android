@@ -52,12 +52,16 @@ class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
             val now = System.currentTimeMillis()
             if (lastSnap.status == VntSnapshot.STATUS_RUNNING) refreshSession(now)
             refreshToday(now)
-            ticker.postDelayed(this, 1000L)
+            ticker.postDelayed(this, REFRESH_INTERVAL_MS)
         }
     }
 
     private var _binding: ActivityTrafficStatsBinding? = null
     private val b: ActivityTrafficStatsBinding get() = _binding!!
+
+    companion object {
+        private const val REFRESH_INTERVAL_MS = 2000L
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,7 +94,7 @@ class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
         controller.bind()
         renderAll(controller.snapshot)
         ticker.removeCallbacks(tick)
-        ticker.postDelayed(tick, 1000L)
+        ticker.postDelayed(tick, REFRESH_INTERVAL_MS)
     }
 
     override fun onStop() {
@@ -163,7 +167,7 @@ class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
         val binding = _binding ?: return
         binding.tvSpeedRx.text = Fmt.speed(traffic.rateRx)
         binding.tvSpeedTx.text = Fmt.speed(traffic.rateTx)
-        binding.tvLiveNote.text = "1s 采样"
+        binding.tvLiveNote.text = "2s 采样"
         Ui.setSeg(binding.seg1m, range == "1m")
         Ui.setSeg(binding.seg15m, range == "15m")
         Ui.setSeg(binding.seg1h, range == "1h")
@@ -216,7 +220,7 @@ class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
         binding.mvAvgTx.text = if (st.durationSec > 0) Fmt.speed(st.avgTx) else "—"
         binding.mvPeakRx.text = if (st.peakRx > 0) Fmt.speed(st.peakRx) else "—"
         binding.mvPeakTx.text = if (st.peakTx > 0) Fmt.speed(st.peakTx) else "—"
-        binding.mvSamples.text = "1s · ${st.samples} 次"
+        binding.mvSamples.text = "2s · ${st.samples} 次"
     }
 
     // ==================== 今日与累计 + 近 7 天 ====================

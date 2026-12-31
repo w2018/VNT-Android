@@ -10,7 +10,7 @@ import androidx.core.content.ContextCompat
 import com.w2018.vnt.android.R
 
 /**
- * 首页实时流量迷你柱状图：最近 30 个 1s 采样
+ * 首页实时流量迷你柱状图：最近 30 个采样点
  * 每根柱：下方绿色 = 上行，上方主色 = 下行（透明度区分），与原型 spark 一致
  */
 class SparkView @JvmOverloads constructor(

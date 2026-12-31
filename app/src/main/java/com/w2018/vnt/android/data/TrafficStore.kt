@@ -47,7 +47,7 @@ data class LinkStats(
 /**
  * 增量流量统计（UI 进程，单线程访问）：
  * - 增量 = 本次快照中 peer 的累计字节数 − 上次快照值（回落视为重置，直接取当前值）
- * - 分桶：本次会话 / 今日 / 累计 / 近 7 天 / 近 1 小时环形采样（3600×1s）
+ * - 分桶：本次会话 / 今日 / 累计 / 近 7 天 / 近 1 小时环形采样（3600×1s，2s 采样回填）
  *   / 按节点 / 按链路（直连·中继、TCP·UDP）
  * - 今日 / 累计 / 近 7 天 / 按节点 / 按链路 持久化到 filesDir/traffic_stats.json（节流写盘）
  */
@@ -102,7 +102,7 @@ class TrafficStore private constructor(context: Context) {
 
     // ==================== 采样入口 ====================
 
-    /** 收到一次状态快照（UI 主线程调用），固定按 1s 采样结算，不受省电模式影响 */
+    /** 收到一次状态快照（UI 主线程调用），固定按 2s 采样结算，不受省电模式影响 */
     fun onSnapshot(snap: VntSnapshot, now: Long) {
         if (snap.status == VntSnapshot.STATUS_RUNNING) {
             if (sessionKey != snap.startedAt) beginSession(snap.startedAt)
@@ -131,8 +131,8 @@ class TrafficStore private constructor(context: Context) {
                 lastSampleAt = now
             } else {
                 val elapsed = now - lastSampleAt
-                // 固定 1s 结算；阈值放宽到 500ms，避免 1000ms 轮询与结算边界抖动导致漏采
-                if (elapsed >= SAMPLE_INTERVAL_MS / 2) {
+                // 固定 2s 结算；阈值放宽到 1500ms，避免 2000ms 轮询与结算边界抖动导致漏采
+                if (elapsed >= SAMPLE_INTERVAL_MS * 3 / 4) {
                     val sec = (elapsed / 1000.0).coerceAtLeast(0.5)
                     val rxRate = (pendingRx / sec).toLong()
                     val txRate = (pendingTx / sec).toLong()
@@ -252,6 +252,7 @@ class TrafficStore private constructor(context: Context) {
     /**
      * 实时网速曲线数据（单位：字节/秒）。
      * 1m：60 个 1s 点；15m：15 个 1min 均值；1h：60 个 1min 均值。无数据处左补 0。
+     * 采样间隔为 2s 时按实际耗时回填对应数量的 1s 槽位，保证 1h 环形窗口不变。
      */
     fun series(range: String): SeriesData {
         val size = when (range) {
@@ -420,7 +421,7 @@ class TrafficStore private constructor(context: Context) {
 
     companion object {
         const val RING = 3600
-        private const val SAMPLE_INTERVAL_MS = 1000L
+        private const val SAMPLE_INTERVAL_MS = 2000L
         private const val PERSIST_INTERVAL_MS = 30_000L
 
         @Volatile

@@ -73,7 +73,7 @@ class VntVpnService : VpnService() {
         private const val DEFAULT_MTU = 1380
         private const val TAG = "VntVpnService"
         private const val RUN_STATE_FILE = "vnt_run_state.json"
-        private const val POLL_INTERVAL_MS = 1000L
+        private const val POLL_INTERVAL_MS = 2000L
         private const val WAKE_RECONNECT_BASE_MS = 3_000L
         private const val WAKE_RECONNECT_MAX_MS = 30_000L
         private const val EVENT_DEBOUNCE_MS = 600L
@@ -1301,7 +1301,7 @@ class VntVpnService : VpnService() {
         t.start()
     }
 
-    /** 前台流量与界面刷新固定 1s，不受省电模式影响 */
+    /** 前台流量与界面刷新固定 2s，不受省电模式影响 */
     private fun stopPollThread() {
         val t = pollThread
         pollThread = null
@@ -1395,10 +1395,13 @@ class VntVpnService : VpnService() {
         if (!force && !stateChanged && !(allowPeriodic && nowElapsed - lastNotificationAt >= NOTIFY_MIN_INTERVAL_MS)) return
         val now = System.currentTimeMillis()
         val durSec = if (startedAt > 0) ((now - startedAt) / 1000).coerceAtLeast(0) else 0
-        val short = "$ip · 服务器 $cachedServerOn/$cachedServerTotal"
+        // 折叠态不显示掩码长度，避免带上在线节点与状态后过长被系统截断
+        val shortIp = ip.substringBefore('/')
+        val connState = if (cachedServerOn > 0) "已连接" else "重连中…"
+        val short = "$shortIp · 在线节点 $cachedPeerOn/$cachedPeerTotal · $connState"
         val big = buildString {
             append("IP $ip · 网关 ${cachedGateway.ifBlank { "—" }} · MTU $currentMtu\n")
-            append("服务器 $cachedServerOn/$cachedServerTotal 已连接 · 在线节点 $cachedPeerOn/$cachedPeerTotal\n")
+            append("在线节点 $cachedPeerOn/$cachedPeerTotal · 服务器 $cachedServerOn/$cachedServerTotal · $connState\n")
             append("时长 ${Fmt.dur(durSec)}")
         }
         try {

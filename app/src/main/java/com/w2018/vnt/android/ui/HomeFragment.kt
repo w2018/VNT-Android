@@ -44,12 +44,13 @@ class HomeFragment : Fragment(), VntController.Listener, UpdateManager.Listener 
     private lateinit var update: UpdateManager
 
     private var lastStatus: String = VntSnapshot.STATUS_IDLE
+    private var heroPublicIpv6: String = ""
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val uptimeTick = object : Runnable {
         override fun run() {
             if (!updateUptime()) return
-            mainHandler.postDelayed(this, 1000)
+            mainHandler.postDelayed(this, 2000)
         }
     }
 
@@ -94,6 +95,11 @@ class HomeFragment : Fragment(), VntController.Listener, UpdateManager.Listener 
 
         binding.btnConnect.setOnClickListener { onConnectClick() }
         binding.heroCfgLink.setOnClickListener { (activity as? MainActivity)?.selectTab(MainActivity.TAB_CONFIG) }
+        binding.tvHeroSub2.setOnLongClickListener {
+            val v = heroPublicIpv6
+            if (v.isNotBlank()) Ui.copy(requireContext(), "公网 IPv6", v, "已复制公网 IPv6：$v")
+            true
+        }
         binding.trafficCard.setOnClickListener { startActivity(Intent(ctx, TrafficStatsActivity::class.java)) }
         binding.linkRoutes.setOnClickListener { startActivity(Intent(ctx, RoutesActivity::class.java)) }
         binding.linkServers.setOnClickListener { startActivity(Intent(ctx, ServersActivity::class.java)) }
@@ -267,6 +273,7 @@ class HomeFragment : Fragment(), VntController.Listener, UpdateManager.Listener 
         val starting = snap.status == VntSnapshot.STATUS_STARTING
         val stopping = snap.status == VntSnapshot.STATUS_STOPPING
         val error = snap.status == VntSnapshot.STATUS_ERROR
+        heroPublicIpv6 = ""
 
         // Hero 背景 & 状态胶囊
         b.hero.setBackgroundResource(if (running) R.drawable.bg_hero_on else R.drawable.bg_hero)
@@ -300,7 +307,9 @@ class HomeFragment : Fragment(), VntController.Listener, UpdateManager.Listener 
                 b.tvHeroSub1.text = "网关 ${snap.gateway.ifBlank { "—" }} · MTU ${snap.mtu}"
                 b.tvHeroLan.text = "局域网 IP ${lanIp()}"
                 b.tvHeroSub2.visibility = View.VISIBLE
-                b.tvHeroSub2.text = "IPv6 ${snap.virtualIpv6.ifBlank { "—" }}"
+                val publicIpv6 = snap.natIpv6?.trim().orEmpty()
+                heroPublicIpv6 = publicIpv6
+                b.tvHeroSub2.text = "公网 IPv6 ${publicIpv6.ifBlank { "未获取" }}"
             }
             starting -> {
                 b.tvHeroIp.visibility = View.GONE
@@ -346,16 +355,13 @@ class HomeFragment : Fragment(), VntController.Listener, UpdateManager.Listener 
             }
         }
 
-        // 运行标记
-        b.heroFlags.visibility = if (running) View.VISIBLE else View.GONE
-        if (running) {
-            b.flagKeepAlive.visibility = if (settings.powerSaving) View.GONE else View.VISIBLE
-            b.flagPower.visibility = if (settings.powerSaving) View.VISIBLE else View.GONE
-        }
+        // 运行模式标识：显示在顶部“运行中”后面，普通模式显示保活中，省电模式显示省电标识
+        b.flagKeepAlive.visibility = if (running && !settings.powerSaving) View.VISIBLE else View.GONE
+        b.flagPower.visibility = if (running && settings.powerSaving) View.VISIBLE else View.GONE
         // 运行时长（每秒刷新；非运行态隐藏并停止计时）
         mainHandler.removeCallbacks(uptimeTick)
         if (updateUptime()) {
-            mainHandler.postDelayed(uptimeTick, 1000)
+            mainHandler.postDelayed(uptimeTick, 2000)
         }
 
         // 主按钮

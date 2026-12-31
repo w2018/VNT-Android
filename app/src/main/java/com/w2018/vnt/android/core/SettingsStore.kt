@@ -14,7 +14,7 @@ class SettingsStore private constructor(context: Context) {
         get() = prefs.getString("theme_mode", "system") ?: "system"
         set(value) = prefs.edit().putString("theme_mode", value).apply()
 
-    /** 省电模式：开启后允许熄屏未充电时休眠并在亮屏/充电/网络恢复后自动重连；前台流量与界面固定 1s 刷新 */
+    /** 省电模式：开启后允许熄屏未充电时休眠并在亮屏/充电/网络恢复后自动重连；前台流量与界面固定 2s 刷新 */
     var powerSaving: Boolean
         get() = prefs.getBoolean("power_saving", false)
         set(value) = prefs.edit().putBoolean("power_saving", value).apply()

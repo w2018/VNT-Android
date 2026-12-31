@@ -62,7 +62,7 @@ class SettingsActivity : AppCompatActivity(), UpdateManager.Listener {
                 Ui.toast(
                     this,
                     if (on) "省电模式已开启：熄屏未充电时允许休眠，亮屏/充电/网络恢复后自动重连"
-                    else "省电模式已关闭：运行期间持续持锁，流量与界面仍为 1s 刷新"
+                    else "省电模式已关闭：运行期间持续持锁，流量与界面仍为 2s 刷新"
                 )
             }
         }
