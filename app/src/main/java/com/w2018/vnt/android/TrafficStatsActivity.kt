@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.w2018.vnt.android.core.Fmt
+import com.w2018.vnt.android.core.PeerPingStore
 import com.w2018.vnt.android.core.Ui
 import com.w2018.vnt.android.core.VntController
 import com.w2018.vnt.android.core.dp
@@ -34,10 +35,11 @@ import kotlin.math.roundToInt
  * 流量统计页：实时网速曲线（1m / 15m / 1h，点按看数值）、本次连接、今日与累计 + 近 7 天柱状图、
  * 按节点（点按展开明细）、按链路（P2P/中继、TCP/UDP 占比）、按应用（v1 归入「其他」）
  */
-class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
+class TrafficStatsActivity : AppCompatActivity(), VntController.Listener, PeerPingStore.Listener {
 
     private lateinit var binding: ActivityTrafficStatsBinding
     private lateinit var controller: VntController
+    private lateinit var pingStore: PeerPingStore
     private lateinit var traffic: TrafficStore
 
     private var range = "1m"
@@ -70,6 +72,7 @@ class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
         setContentView(binding.root)
 
         controller = VntController.get(this)
+        pingStore = PeerPingStore.get(this)
         traffic = TrafficStore.get(this)
 
         binding.btnBack.setOnClickListener { finish() }
@@ -91,8 +94,11 @@ class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
     override fun onStart() {
         super.onStart()
         controller.addListener(this)
+        pingStore.addListener(this)
         controller.bind()
-        renderAll(controller.snapshot)
+        lastSnap = controller.snapshot
+        renderAll(lastSnap)
+        pingStore.refreshNow(lastSnap)
         ticker.removeCallbacks(tick)
         ticker.postDelayed(tick, REFRESH_INTERVAL_MS)
     }
@@ -100,6 +106,7 @@ class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
     override fun onStop() {
         ticker.removeCallbacks(tick)
         controller.removeListener(this)
+        pingStore.removeListener(this)
         controller.unbind()
         super.onStop()
     }
@@ -112,6 +119,10 @@ class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
     override fun onSnapshot(snapshot: VntSnapshot) {
         lastSnap = snapshot
         if (_binding != null) renderAll(snapshot)
+    }
+
+    override fun onPingChanged() {
+        if (_binding != null) refreshNodes(lastSnap)
     }
 
     private fun setRange(r: String) {
@@ -414,7 +425,7 @@ class TrafficStatsActivity : AppCompatActivity(), VntController.Listener {
                 appendPlain("占节点流量 ")
                 appendBold("$share%")
                 appendPlain("  ·  $mode  ·  RTT ")
-                appendBold("${p.rtt ?: 0} ms")
+                appendBold(pingStore.latencyText(p))
                 appendPlain("  ·  丢包 ")
                 appendBold(String.format(Locale.US, "%.1f%%", p.lossRate))
 

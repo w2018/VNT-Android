@@ -54,6 +54,7 @@ class MainActivity : AppCompatActivity(), UpdateManager.Listener {
         settings = SettingsStore.get(this)
         profiles = ProfileStore.get(this)
 
+        binding.btnRefresh.setOnClickListener { refreshCurrentPage() }
         binding.btnLogs.setOnClickListener { startActivity(Intent(this, LogsActivity::class.java)) }
         binding.btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         binding.navHome.setOnClickListener { selectTab(TAB_HOME) }
@@ -138,6 +139,26 @@ class MainActivity : AppCompatActivity(), UpdateManager.Listener {
         when (target) {
             is HomeFragment -> target.refreshNow()
             is PeersFragment -> target.refreshNow()
+            is ConfigsFragment -> {
+                target.refreshNow()
+                controller.refresh()
+            }
+            else -> controller.refresh()
+        }
+    }
+
+    /** 顶栏刷新按钮：立即重拉连接状态/IP/在线列表/路由，并重测在线节点延迟 */
+    private fun refreshCurrentPage() {
+        binding.btnRefresh.animate().cancel()
+        binding.btnRefresh.rotation = 0f
+        binding.btnRefresh.animate().rotation(360f).setDuration(550).start()
+        when (val target = fragments[tab]) {
+            is HomeFragment -> target.refreshNow()
+            is PeersFragment -> target.refreshNow()
+            is ConfigsFragment -> {
+                target.refreshNow()
+                controller.refresh()
+            }
             else -> controller.refresh()
         }
     }

@@ -8,6 +8,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import com.w2018.vnt.android.core.PeerPingStore
 import com.w2018.vnt.android.core.Ui
 import com.w2018.vnt.android.core.VntController
 import com.w2018.vnt.android.core.dp
@@ -16,10 +17,11 @@ import com.w2018.vnt.android.model.VntSnapshot
 import java.util.Locale
 
 /** 路由表页：目标节点 → 路由线路（协议 / 直连或中继 / metric / RTT / routeKey） */
-class RoutesActivity : AppCompatActivity(), VntController.Listener {
+class RoutesActivity : AppCompatActivity(), VntController.Listener, PeerPingStore.Listener {
 
     private lateinit var binding: ActivityRoutesBinding
     private lateinit var controller: VntController
+    private lateinit var pingStore: PeerPingStore
     private var lastSig: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,12 +29,14 @@ class RoutesActivity : AppCompatActivity(), VntController.Listener {
         binding = ActivityRoutesBinding.inflate(layoutInflater)
         setContentView(binding.root)
         controller = VntController.get(this)
+        pingStore = PeerPingStore.get(this)
         binding.btnBack.setOnClickListener { finish() }
     }
 
     override fun onStart() {
         super.onStart()
         controller.addListener(this)
+        pingStore.addListener(this)
         controller.bind()
         render(controller.snapshot)
         controller.refresh()
@@ -46,12 +50,17 @@ class RoutesActivity : AppCompatActivity(), VntController.Listener {
 
     override fun onStop() {
         controller.removeListener(this)
+        pingStore.removeListener(this)
         controller.unbind()
         super.onStop()
     }
 
     override fun onSnapshot(snapshot: VntSnapshot) {
         render(snapshot)
+    }
+
+    override fun onPingChanged() {
+        if (!isFinishing && !isDestroyed) render(controller.snapshot)
     }
 
     private fun render(snap: VntSnapshot) {
@@ -70,7 +79,8 @@ class RoutesActivity : AppCompatActivity(), VntController.Listener {
             return
         }
 
-        val sig = "run|" + snap.routes.joinToString("|") { r -> r.ip + ":" + r.routes.joinToString(",") { "${it.protocol}/${it.metric}/${it.rtt}/${it.routeKey}" } }
+        val pingSig = snap.routes.joinToString(",") { r -> r.ip + "=" + pingStore.signature(r.ip) }
+        val sig = "run|" + snap.routes.joinToString("|") { r -> r.ip + ":" + r.routes.joinToString(",") { "${it.protocol}/${it.metric}/${it.rtt}/${it.routeKey}" } } + "|" + pingSig
         if (sig == lastSig) return
         lastSig = sig
         if (snap.routes.isEmpty()) {
@@ -181,7 +191,8 @@ class RoutesActivity : AppCompatActivity(), VntController.Listener {
                 mlp.marginStart = dp(6)
                 top.addView(mode, mlp)
 
-                val meta = textView("metric ${rt.metric} · ${rt.rtt} ms", 11.5f, cText2, Typeface.DEFAULT, bold = false)
+                val latencyText = pingStore.latencyTextForIp(r.ip, rt.rtt)
+                val meta = textView("metric ${rt.metric} · $latencyText", 11.5f, cText2, Typeface.DEFAULT, bold = false)
                 val metlp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 metlp.weight = 1f
                 metlp.gravity = Gravity.END

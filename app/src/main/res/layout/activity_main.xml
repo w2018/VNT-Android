@@ -56,6 +56,19 @@
             android:layout_weight="1" />
 
         <ImageView
+            android:id="@+id/btnRefresh"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="2dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:contentDescription="刷新"
+            android:focusable="true"
+            android:padding="9dp"
+            android:src="@drawable/ic_refresh"
+            android:tint="@color/text" />
+
+        <ImageView
             android:id="@+id/btnLogs"
             android:layout_width="38dp"
             android:layout_height="38dp"

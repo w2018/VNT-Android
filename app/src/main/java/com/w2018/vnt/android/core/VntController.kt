@@ -144,6 +144,7 @@ class VntController private constructor(context: Context) {
             mtu = profile.mtu ?: 1380
         )
         snapshot = snap
+        PeerPingStore.get(appContext).onSnapshot(snap)
         listeners.forEach { it.onSnapshot(snap) }
         val intent = Intent(appContext, VntVpnService::class.java).apply {
             action = VntVpnService.ACTION_START
@@ -178,6 +179,7 @@ class VntController private constructor(context: Context) {
             mtu = profile.mtu ?: 1380
         )
         snapshot = snap
+        PeerPingStore.get(appContext).onSnapshot(snap)
         listeners.forEach { it.onSnapshot(snap) }
         val svc = service
         if (svc != null) {
@@ -226,8 +228,9 @@ class VntController private constructor(context: Context) {
         }
     }
 
-    /** 主动请求服务立即重新采样并推送一次最新快照（异步） */
+    /** 主动请求服务立即重新采样并推送一次最新快照（异步），同时立即重测节点延迟 */
     fun refresh() {
+        PeerPingStore.get(appContext).refreshNow(snapshot)
         io.execute {
             val svc = service ?: return@execute
             try {
@@ -271,6 +274,7 @@ class VntController private constructor(context: Context) {
         val snap = VntSnapshot.fromJson(json)
         snapshot = snap
         val now = System.currentTimeMillis()
+        PeerPingStore.get(appContext).onSnapshot(snap)
         TrafficStore.get(appContext).onSnapshot(snap, now)
         LogStore.get(appContext).onSnapshot(snap.logs)
         listeners.forEach { it.onSnapshot(snap) }
@@ -279,6 +283,7 @@ class VntController private constructor(context: Context) {
     private fun fail(msg: String) {
         val snap = VntSnapshot(status = VntSnapshot.STATUS_ERROR, error = msg)
         snapshot = snap
+        PeerPingStore.get(appContext).onSnapshot(snap)
         listeners.forEach { it.onSnapshot(snap) }
     }
 

@@ -85,6 +85,10 @@ class ConfigsFragment : Fragment() {
         super.onDestroyView()
     }
 
+    fun refreshNow() {
+        if (_binding != null) render()
+    }
+
     private fun openEditor(id: String?) {
         val intent = Intent(requireContext(), ConfigEditorActivity::class.java)
         if (id != null) intent.putExtra(ConfigEditorActivity.EXTRA_ID, id)

@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.w2018.vnt.android.R
 import com.w2018.vnt.android.core.Fmt
+import com.w2018.vnt.android.core.PeerPingStore
 import com.w2018.vnt.android.core.Ui
 import com.w2018.vnt.android.databinding.ItemPeerBinding
 import com.w2018.vnt.android.model.PeerItem
@@ -122,7 +123,7 @@ class PeerAdapter(private val onClick: (PeerItem) -> Unit) : RecyclerView.Adapte
         sb.append(mode)
         sb.setSpan(ForegroundColorSpan(modeColor), modeStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         sb.setSpan(StyleSpan(Typeface.BOLD), modeStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (p.online) sb.append(" · ${p.rtt ?: 0} ms")
+        if (p.online) sb.append(" · ${PeerPingStore.get(ctx).latencyText(p)}")
         b.tvRow2.text = sb
         // 长按 IP 行复制节点 IP（不新增按钮）；点击仍进入节点详情
         b.tvRow2.setOnClickListener { onClick(p) }

@@ -10,6 +10,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.w2018.vnt.android.core.Fmt
 import com.w2018.vnt.android.core.NatInfo
+import com.w2018.vnt.android.core.PeerPingStore
 import com.w2018.vnt.android.core.Ui
 import com.w2018.vnt.android.core.VntController
 import com.w2018.vnt.android.core.dp
@@ -19,7 +20,7 @@ import com.w2018.vnt.android.model.VntSnapshot
 import java.util.Locale
 
 /** 节点详情页：连接 / 丢包 / 流量 / 加密 / 对端 NAT / 广播子网 */
-class PeerDetailActivity : AppCompatActivity(), VntController.Listener {
+class PeerDetailActivity : AppCompatActivity(), VntController.Listener, PeerPingStore.Listener {
 
     companion object {
         const val EXTRA_IP = "ip"
@@ -28,6 +29,7 @@ class PeerDetailActivity : AppCompatActivity(), VntController.Listener {
 
     private lateinit var binding: ActivityPeerDetailBinding
     private lateinit var controller: VntController
+    private lateinit var pingStore: PeerPingStore
     private var ip: String = ""
     private var natRequested = false
     private var natInfo: NatInfo? = null
@@ -38,6 +40,7 @@ class PeerDetailActivity : AppCompatActivity(), VntController.Listener {
         binding = ActivityPeerDetailBinding.inflate(layoutInflater)
         setContentView(binding.root)
         controller = VntController.get(this)
+        pingStore = PeerPingStore.get(this)
         ip = intent.getStringExtra(EXTRA_IP) ?: ""
         binding.btnBack.setOnClickListener { finish() }
 
@@ -61,18 +64,25 @@ class PeerDetailActivity : AppCompatActivity(), VntController.Listener {
     override fun onStart() {
         super.onStart()
         controller.addListener(this)
+        pingStore.addListener(this)
         controller.bind()
+        controller.refresh()
         render(controller.snapshot)
     }
 
     override fun onStop() {
         controller.removeListener(this)
+        pingStore.removeListener(this)
         controller.unbind()
         super.onStop()
     }
 
     override fun onSnapshot(snapshot: VntSnapshot) {
         render(snapshot)
+    }
+
+    override fun onPingChanged() {
+        if (!isFinishing && !isDestroyed) render(controller.snapshot)
     }
 
     private fun render(snap: VntSnapshot) {
@@ -154,8 +164,12 @@ class PeerDetailActivity : AppCompatActivity(), VntController.Listener {
         }
         binding.tvConnMode.text = mode
         binding.tvConnMode.setTextColor(modeColor)
-        binding.tvProtoMetric.text = if (online) "${proto.uppercase(Locale.US)} · metric ${peer.routeMetric ?: 0}" else "—"
-        binding.tvRtt.text = if (online) "${peer.rtt ?: 0} ms" else "—"
+        binding.tvProtoMetric.text = if (online) {
+            val protoText = proto.uppercase(Locale.US).ifBlank { "—" }
+            val metricText = peer.routeMetric?.let { " · metric $it" } ?: ""
+            "$protoText$metricText"
+        } else "—"
+        binding.tvRtt.text = if (online) pingStore.latencyText(peer) else "—"
         binding.tvDirect.text = if (online) (if (peer.direct) "是" else "否") else "—"
 
         // 丢包

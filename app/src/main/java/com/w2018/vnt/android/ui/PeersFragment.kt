@@ -9,6 +9,7 @@ import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.w2018.vnt.android.PeerDetailActivity
 import com.w2018.vnt.android.R
+import com.w2018.vnt.android.core.PeerPingStore
 import com.w2018.vnt.android.core.Ui
 import com.w2018.vnt.android.core.VntController
 import com.w2018.vnt.android.databinding.FragmentPeersBinding
@@ -16,7 +17,7 @@ import com.w2018.vnt.android.model.PeerItem
 import com.w2018.vnt.android.model.VntSnapshot
 
 /** 节点页（Tab 2） */
-class PeersFragment : Fragment(), VntController.Listener {
+class PeersFragment : Fragment(), VntController.Listener, PeerPingStore.Listener {
 
     companion object {
         private const val FILTER_ALL = 0
@@ -28,6 +29,7 @@ class PeersFragment : Fragment(), VntController.Listener {
     private val binding get() = _binding!!
 
     private lateinit var controller: VntController
+    private lateinit var pingStore: PeerPingStore
     private lateinit var adapter: PeerAdapter
     private var filter = FILTER_ALL
 
@@ -39,6 +41,7 @@ class PeersFragment : Fragment(), VntController.Listener {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val ctx = requireContext()
         controller = VntController.get(ctx)
+        pingStore = PeerPingStore.get(ctx)
         adapter = PeerAdapter { p -> openDetail(p) }
         binding.rvPeers.layoutManager = LinearLayoutManager(ctx)
         binding.rvPeers.adapter = adapter
@@ -52,6 +55,7 @@ class PeersFragment : Fragment(), VntController.Listener {
     override fun onStart() {
         super.onStart()
         controller.addListener(this)
+        pingStore.addListener(this)
         refreshNow()
     }
 
@@ -74,6 +78,7 @@ class PeersFragment : Fragment(), VntController.Listener {
 
     override fun onStop() {
         controller.removeListener(this)
+        pingStore.removeListener(this)
         super.onStop()
     }
 
@@ -96,6 +101,10 @@ class PeersFragment : Fragment(), VntController.Listener {
 
     override fun onSnapshot(snapshot: VntSnapshot) {
         if (_binding != null) render(snapshot)
+    }
+
+    override fun onPingChanged() {
+        if (_binding != null) render(controller.snapshot)
     }
 
     private fun render(snap: VntSnapshot) {
